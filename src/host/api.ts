@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { AccountsPayload, BudgetState } from './accounts/types.js'
 import { dailyCsv, jsonExport, sessionsCsv } from './export.js'
+import { PANEL_HTML } from './panel.js'
 import type { SessionNameResolver } from './sessionNames.js'
 import type { UsageStore } from './store.js'
 import type { BackfillStatus } from './types.js'
@@ -20,6 +21,7 @@ export const API_PREFIX = '/token-usage-statistic/'
 
 /** Every route, in one place so the client and tests share the spelling. */
 export const ROUTES = {
+  panel: `${API_PREFIX}panel`,
   summary: `${API_PREFIX}api/summary`,
   accounts: `${API_PREFIX}api/accounts`,
   daily: `${API_PREFIX}api/daily`,
@@ -91,6 +93,16 @@ export function sendDownload(
   response.end(method === 'HEAD' ? undefined : payload)
 }
 
+/** Write one HTML response. */
+export function sendHtml(response: ServerResponse, status: number, html: string, method = 'GET'): void {
+  writeHeaders(response, status, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': String(Buffer.byteLength(html)),
+  })
+  response.end(method === 'HEAD' ? undefined : html)
+}
+
 /** Idle backfill status used before the historical scan is wired. */
 export const IDLE_BACKFILL: BackfillStatus = {
   state: 'idle',
@@ -138,6 +150,10 @@ export function createHttpHandler(dependencies: ApiDependencies): (request: Inco
 
     try {
       switch (url.pathname) {
+        case ROUTES.panel: {
+          sendHtml(response, 200, PANEL_HTML, method)
+          return
+        }
         case ROUTES.summary: {
           void dependencies.sessionNames.refresh(dependencies.store.sessionIds())
           const snapshot = dependencies.store.snapshot({

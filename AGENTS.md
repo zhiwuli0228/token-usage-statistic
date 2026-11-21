@@ -185,6 +185,7 @@ Cost is **not stored** in the ledger. It is recomputed from current pricing rule
 Existing routes:
 
 ```text
+/token-usage-statistic/panel
 /token-usage-statistic/api/summary
 /token-usage-statistic/api/daily
 /token-usage-statistic/api/accounts
@@ -310,6 +311,7 @@ token-usage-statistic/
 │   │   ├── backfill.ts
 │   │   ├── budgets.ts
 │   │   ├── export.ts
+│   │   ├── panel.ts
 │   │   ├── config.ts
 │   │   ├── sessionNames.ts
 │   │   ├── types.ts

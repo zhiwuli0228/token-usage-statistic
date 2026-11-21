@@ -28,6 +28,7 @@ Client sidebar row + panel
 | `accounts/` | Account discovery, schemes, network boundary, refresh |
 | `budgets.ts` | Daily/monthly budget windows |
 | `export.ts` | CSV/JSON projection and injection defense |
+| `panel.ts` | Self-contained HTML page for external iframe embedding |
 | `api.ts` | Exact routes, loopback guard, response helpers |
 | `config.ts` | Config normalization and defaults |
 | `sessionNames.ts` | Workspace/session title cache |

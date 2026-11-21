@@ -209,6 +209,28 @@ describe('daily route', () => {
   })
 })
 
+describe('panel route', () => {
+  it('serves the self-contained HTML page', async () => {
+    const response = await call(handlerWith(), 'GET', ROUTES.panel)
+
+    expect(response.status).toBe(200)
+    expect(response.headers['content-type']).toContain('text/html')
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(Number(response.headers['content-length'])).toBe(Buffer.byteLength(response.body))
+    expect(response.body).toContain('Token 用量统计')
+    expect(response.body).toContain('/token-usage-statistic/api/summary')
+    expect(response.body).toContain('/token-usage-statistic/api/daily')
+  })
+
+  it('answers HEAD without a body', async () => {
+    const response = await call(handlerWith(), 'HEAD', ROUTES.panel)
+
+    expect(response.status).toBe(200)
+    expect(response.headers['content-type']).toContain('text/html')
+    expect(response.body).toBe('')
+  })
+})
+
 describe('export routes', () => {
   it('serves a BOM-prefixed daily CSV as a download', async () => {
     const response = await call(handlerWith(), 'GET', ROUTES.exportDaily)

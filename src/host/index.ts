@@ -8,7 +8,8 @@
  *     survive restarts and HMR reloads.
  *  3. Backfill history from Session persistence, incrementally, in the
  *     background.
- *  4. Serve the panel's read model on one exact HTTP route.
+ *  4. Serve the panel's read model and the self-contained embed page on exact
+ *     HTTP routes.
  */
 
 import { mkdir, writeFile } from 'node:fs/promises'

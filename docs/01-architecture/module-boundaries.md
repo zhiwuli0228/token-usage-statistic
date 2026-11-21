@@ -62,6 +62,15 @@ CSV/JSON projections and CSV injection defense.
 
 Must not export prompts, replies, paths, credentials, or raw provider payloads.
 
+### `panel.ts`
+
+The self-contained HTML document served at `/token-usage-statistic/panel`:
+inline CSS, inline JS, and no external assets or CDN.
+
+Must fetch only this plugin's absolute JSON routes, escape every value before it
+reaches `innerHTML`, and show failures instead of swallowing them. Must not
+import Client modules or embed a credential.
+
 ### `api.ts`
 
 Thin route layer: parse query, call store/accounts/budgets, write response.

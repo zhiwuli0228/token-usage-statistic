@@ -143,9 +143,365 @@ function jsonExport(options) {
   };
 }
 
+// src/host/panel.ts
+var PANEL_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Token \u7528\u91CF\u7EDF\u8BA1</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #0f0f1a;
+    color: #e5e7eb;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+  .page { max-width: 1080px; margin: 0 auto; padding: 20px 18px 28px; }
+  .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  .top-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: #ffffff; }
+  .sub { margin: 0; color: #6b7280; font-size: 12px; }
+  .range { margin: 0; color: #9ca3af; font-size: 12px; }
+  .range span { color: #60a5fa; font-variant-numeric: tabular-nums; }
+  button {
+    background: #1a1a2e;
+    border: 1px solid #2a2a4a;
+    color: #e5e7eb;
+    border-radius: 8px;
+    padding: 7px 16px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 120ms ease, color 120ms ease;
+  }
+  button:hover:not(:disabled) { border-color: #60a5fa; color: #60a5fa; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .card {
+    background: #1a1a2e;
+    border: 1px solid #2a2a4a;
+    border-radius: 10px;
+    padding: 12px 14px;
+    min-width: 0;
+  }
+  .label { color: #9ca3af; font-size: 12px; margin-bottom: 6px; }
+  .value {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: clamp(14px, 1.15vw, 20px);
+    font-weight: 600;
+    color: #f9fafb;
+    font-variant-numeric: tabular-nums;
+    /* Keep a 9-digit number readable on one line; only break as a last resort. */
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .value.big { font-size: 30px; color: #60a5fa; }
+  .section { margin-top: 12px; }
+  .section h2 { font-size: 14px; margin: 0 0 10px; color: #e5e7eb; font-weight: 600; }
+  .cost-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .note { color: #9ca3af; font-size: 12px; text-align: right; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    text-align: left;
+    color: #9ca3af;
+    font-weight: 500;
+    padding: 8px 10px;
+    border-bottom: 1px solid #2a2a4a;
+    white-space: nowrap;
+  }
+  tbody td { padding: 8px 10px; border-bottom: 1px solid rgba(42, 42, 74, 0.6); }
+  tbody tr:last-child td { border-bottom: none; }
+  td.num, th.num {
+    text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  td.name { color: #e5e7eb; font-weight: 500; }
+  .empty { text-align: center; color: #6b7280; padding: 18px 10px; }
+  .error {
+    background: rgba(127, 29, 29, 0.35);
+    border: 1px solid #b91c1c;
+    color: #fca5a5;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  footer { margin-top: 18px; color: #6b7280; font-size: 11px; text-align: right; }
+  @media (max-width: 640px) {
+    .page { padding: 14px 12px; }
+    .top { flex-direction: column; }
+    .top-right { align-items: flex-start; }
+    .note { text-align: left; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="top">
+    <div>
+      <h1>Token \u7528\u91CF\u7EDF\u8BA1</h1>
+      <p class="sub">\u672C\u673A\u6A21\u578B\u8C03\u7528\u6C47\u603B</p>
+    </div>
+    <div class="top-right">
+      <p class="range">\u7EDF\u8BA1\u533A\u95F4\uFF1A<span id="range">\u2014</span></p>
+      <button id="refresh" type="button">\u5237\u65B0</button>
+    </div>
+  </header>
+
+  <div id="error" class="error" role="alert" hidden></div>
+
+  <section class="cards" aria-label="\u6838\u5FC3\u6307\u6807">
+    <article class="card"><div class="label">\u603B Tokens</div><div class="value" id="total-tokens">\u2014</div></article>
+    <article class="card"><div class="label">\u8C03\u7528\u6B21\u6570</div><div class="value" id="total-calls">\u2014</div></article>
+    <article class="card"><div class="label">\u8F93\u5165 Tokens</div><div class="value" id="input-tokens">\u2014</div></article>
+    <article class="card"><div class="label">\u8F93\u51FA Tokens</div><div class="value" id="output-tokens">\u2014</div></article>
+    <article class="card"><div class="label">\u7F13\u5B58\u8BFB\u53D6</div><div class="value" id="cache-read">\u2014</div></article>
+    <article class="card"><div class="label">\u7F13\u5B58\u547D\u4E2D\u7387</div><div class="value" id="cache-hit-rate">\u2014</div></article>
+  </section>
+
+  <section class="card" aria-label="\u4F30\u7B97\u8D39\u7528">
+    <div class="cost-head">
+      <div class="label">\u4F30\u7B97\u8D39\u7528</div>
+      <div class="note" id="cost-note">\u2014</div>
+    </div>
+    <div class="value big" id="cost-amount">\u2014</div>
+  </section>
+
+  <section class="card section" aria-label="\u6309 Provider">
+    <h2>\u6309 Provider</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Provider</th>
+          <th class="num">calls</th>
+          <th class="num">tokens</th>
+          <th class="num">input</th>
+          <th class="num">output</th>
+          <th class="num">cacheHitRate</th>
+        </tr>
+      </thead>
+      <tbody id="provider-rows">
+        <tr><td colspan="6" class="empty">\u52A0\u8F7D\u4E2D\u2026</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card section" aria-label="\u6309\u65E5">
+    <h2>\u6309\u65E5</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>day</th>
+          <th class="num">tokens</th>
+          <th class="num">calls</th>
+        </tr>
+      </thead>
+      <tbody id="daily-rows">
+        <tr><td colspan="3" class="empty">\u52A0\u8F7D\u4E2D\u2026</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>\u6570\u636E\u6BCF 15 \u79D2\u81EA\u52A8\u5237\u65B0 \xB7 \u4EC5\u672C\u673A\u56DE\u73AF\u53EF\u8BFB</footer>
+</main>
+<script>
+(function () {
+  'use strict'
+
+  var SUMMARY_URL = '/token-usage-statistic/api/summary?days=7'
+  var DAILY_URL = '/token-usage-statistic/api/daily?days=7'
+  var REFRESH_MS = 15000
+  var busy = false
+
+  /** Escape one value before it reaches innerHTML. */
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+  }
+
+  /** Grouped integer using a fixed locale so the page never depends on host settings. */
+  function num(value) {
+    var parsed = typeof value === 'number' ? value : Number(value)
+    if (!isFinite(parsed)) return '0'
+    return parsed.toLocaleString('en-US')
+  }
+
+  /** Cache hit rate as a percentage, or an em dash when unknown. */
+  function pct(value) {
+    if (typeof value !== 'number' || !isFinite(value)) return '\u2014'
+    return value.toFixed(1) + '%'
+  }
+
+  /** A cost render as money; a null amount is explicitly unpriced. */
+  function money(cost) {
+    if (!cost || typeof cost.amount !== 'number' || !isFinite(cost.amount)) return '\u672A\u5B9A\u4EF7'
+    var amount = cost.amount.toLocaleString('en-US', { maximumFractionDigits: 4 })
+    return cost.currency ? amount + ' ' + cost.currency : amount
+  }
+
+  /** Write a text node. textContent never parses HTML, so no escaping is needed. */
+  function setText(id, value) {
+    var node = document.getElementById(id)
+    if (node) node.textContent = value
+  }
+
+  function showError(message) {
+    var bar = document.getElementById('error')
+    if (!bar) return
+    bar.textContent = message
+    bar.hidden = false
+  }
+
+  function clearError() {
+    var bar = document.getElementById('error')
+    if (!bar) return
+    bar.textContent = ''
+    bar.hidden = true
+  }
+
+  function messageOf(error) {
+    if (error && error.message) return error.message
+    return String(error)
+  }
+
+  async function getJson(url) {
+    var response = await fetch(url, { cache: 'no-store' })
+    if (!response.ok) {
+      throw new Error(url + ' \u8FD4\u56DE HTTP ' + response.status + ' ' + response.statusText)
+    }
+    return response.json()
+  }
+
+  function renderProviders(rows) {
+    var target = document.getElementById('provider-rows')
+    if (!target) return
+    if (!rows || rows.length === 0) {
+      target.innerHTML = '<tr><td colspan="6" class="empty">\u6682\u65E0\u6570\u636E</td></tr>'
+      return
+    }
+    target.innerHTML = rows.map(function (row) {
+      return '<tr>' +
+        '<td class="name">' + esc(row.provider) + '</td>' +
+        '<td class="num">' + esc(num(row.calls)) + '</td>' +
+        '<td class="num">' + esc(num(row.tokens)) + '</td>' +
+        '<td class="num">' + esc(num(row.input)) + '</td>' +
+        '<td class="num">' + esc(num(row.output)) + '</td>' +
+        '<td class="num">' + esc(pct(row.cacheHitRate)) + '</td>' +
+        '</tr>'
+    }).join('')
+  }
+
+  function renderDaily(payload) {
+    var target = document.getElementById('daily-rows')
+    if (!target) return
+    var rows = payload && payload.days ? payload.days : []
+    if (rows.length === 0) {
+      target.innerHTML = '<tr><td colspan="3" class="empty">\u6682\u65E0\u6570\u636E</td></tr>'
+      return
+    }
+    target.innerHTML = rows.map(function (row) {
+      return '<tr>' +
+        '<td class="name">' + esc(row.day) + '</td>' +
+        '<td class="num">' + esc(num(row.tokens)) + '</td>' +
+        '<td class="num">' + esc(num(row.calls)) + '</td>' +
+        '</tr>'
+    }).join('')
+  }
+
+  function renderSummary(snapshot) {
+    var totals = snapshot && snapshot.totals ? snapshot.totals : {}
+    var cost = totals.cost ? totals.cost : {}
+
+    setText('total-tokens', num(totals.tokens))
+    setText('total-calls', num(totals.calls))
+    setText('input-tokens', num(totals.input))
+    setText('output-tokens', num(totals.output))
+    setText('cache-read', num(totals.cacheRead))
+    setText('cache-hit-rate', pct(totals.cacheHitRate))
+
+    if (typeof cost.amount === 'number' && isFinite(cost.amount)) {
+      setText('cost-amount', money(cost))
+      var note = '\u5DF2\u8BA1\u4EF7 ' + num(cost.pricedCalls) + ' \u6B21\u8C03\u7528'
+      if (cost.complete === false) note = note + ' \xB7 \u542B\u672A\u5B9A\u4EF7\u8C03\u7528'
+      if (cost.unpricedCalls) note = note + ' \xB7 \u672A\u5B9A\u4EF7 ' + num(cost.unpricedCalls) + ' \u6B21'
+      setText('cost-note', note)
+    } else {
+      setText('cost-amount', '\u672A\u5B9A\u4EF7')
+      var unpricedNote
+      if (cost.unpricedCalls) {
+        unpricedNote = '\u6709 ' + num(cost.unpricedCalls) + ' \u6B21\u8C03\u7528\u7F3A\u5C11\u4EF7\u683C\u89C4\u5219'
+      } else if (cost.pricedCalls) {
+        unpricedNote = '\u5B58\u5728\u591A\u79CD\u5E01\u79CD\uFF0C\u65E0\u6CD5\u6C47\u603B'
+      } else {
+        unpricedNote = '\u6CA1\u6709\u53EF\u5B9A\u4EF7\u7684\u8C03\u7528'
+      }
+      setText('cost-note', unpricedNote)
+    }
+
+    var range = snapshot && snapshot.range ? snapshot.range : {}
+    if (range.from && range.to) {
+      setText('range', range.from + ' ~ ' + range.to)
+    } else {
+      setText('range', '\u5168\u90E8\u65F6\u95F4')
+    }
+
+    renderProviders(snapshot && snapshot.byProvider ? snapshot.byProvider : [])
+  }
+
+  async function refresh() {
+    if (busy) return
+    busy = true
+    var button = document.getElementById('refresh')
+    if (button) button.disabled = true
+    clearError()
+    var errors = []
+
+    try {
+      var summary = await getJson(SUMMARY_URL)
+      renderSummary(summary)
+    } catch (error) {
+      errors.push('\u7528\u91CF\u6570\u636E\u52A0\u8F7D\u5931\u8D25\uFF1A' + messageOf(error))
+    }
+
+    try {
+      var daily = await getJson(DAILY_URL)
+      renderDaily(daily)
+    } catch (error) {
+      errors.push('\u6309\u65E5\u6570\u636E\u52A0\u8F7D\u5931\u8D25\uFF1A' + messageOf(error))
+    }
+
+    if (errors.length > 0) showError(errors.join('\uFF1B'))
+    busy = false
+    if (button) button.disabled = false
+  }
+
+  var button = document.getElementById('refresh')
+  if (button) button.addEventListener('click', refresh)
+  void refresh()
+  window.setInterval(refresh, REFRESH_MS)
+})()
+</script>
+</body>
+</html>
+`;
+
 // src/host/api.ts
 var API_PREFIX = "/token-usage-statistic/";
 var ROUTES = {
+  panel: `${API_PREFIX}panel`,
   summary: `${API_PREFIX}api/summary`,
   accounts: `${API_PREFIX}api/accounts`,
   daily: `${API_PREFIX}api/daily`,
@@ -192,6 +548,14 @@ function sendDownload(response, contentType, filename, payload, method = "GET") 
   });
   response.end(method === "HEAD" ? void 0 : payload);
 }
+function sendHtml(response, status, html, method = "GET") {
+  writeHeaders(response, status, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": String(Buffer.byteLength(html))
+  });
+  response.end(method === "HEAD" ? void 0 : html);
+}
 var IDLE_BACKFILL = {
   state: "idle",
   sessions: 0,
@@ -223,6 +587,10 @@ function createHttpHandler(dependencies) {
     }
     try {
       switch (url.pathname) {
+        case ROUTES.panel: {
+          sendHtml(response, 200, PANEL_HTML, method);
+          return;
+        }
         case ROUTES.summary: {
           void dependencies.sessionNames.refresh(dependencies.store.sessionIds());
           const snapshot = dependencies.store.snapshot({

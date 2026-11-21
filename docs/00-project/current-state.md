@@ -4,7 +4,7 @@ This file is the **project continuity snapshot**. Update it after every complete
 
 ## Current Phase
 
-The plugin is usable and published. `1.0.2` is the latest npm release. `main` contains additional performance and UX work that has not been released.
+The plugin is usable and published. `1.0.2` is the latest npm release. `main` is version `1.1.0` and contains additional performance, UX, and embedding work that has not been released.
 
 ## Published in 1.0.2
 
@@ -45,10 +45,11 @@ The plugin is usable and published. `1.0.2` is the latest npm release. `main` co
 - [x] `engines.dsh` declared: `>=0.2.1-rc.5 <0.3.0-0 || >=0.2.2-0 <0.3.0-0` (DSH 0.2.x only; 0.1.x and future 0.3.x refuse to install/activate) — verified by semver against `0.2.1-rc.5` and live on a `0.2.2-rc.1` web host (tarball install → activation registered → panel + summary API 200)
 - [x] Dev dependencies refreshed: vitest `5.0.5` → `5.1.0` (the only outdated dev dep)
 - [x] Installer hardening: app-running check is bounded to 5 s; `--force` skips the check entirely; desktop dry-run tests pass `--force`
+- [x] Self-contained `/token-usage-statistic/panel` HTML page for external iframe embedding: inline CSS/JS, six metric cards, cost section, provider and daily tables, range label, manual refresh, visible HTTP/error bar, 15-second auto-refresh, and `esc()` on every HTML interpolation
 
 ## Tests and Verification
 
-- `vitest` 5.1.0: 135 tests across 16 files
+- `vitest` 5.1.0: 137 tests across 16 files
 - `npm run typecheck`
 - `npm run build`
 - `npm run test:bundle` (fake-shell bundle smoke)

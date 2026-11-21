@@ -2,7 +2,7 @@
 
 DeepSeek Harness（DSH）插件：统计**本机所有模型调用**的 token 用量与**按事件时间估算的费用**，提供历史回填、账户余额/订阅额度、日/月预算与无凭据导出，并在侧边栏面板中呈现。同时适配 DSH Desktop 与 DSH Web —— 两者加载同一份 Web 客户端包和同一套 Host 插件图，因此只有一份实现。
 
-`1.0.2` 把每日图表的指标切换（Tokens / 调用次数 / 预估费用）移到图表标题旁，并增加“当前指标 · 合计”摘要，切换后能直接看到数值和柱状图变化；同时补齐了 Desktop / Web 的安装说明。
+`1.1.0` 新增自包含的 `/token-usage-statistic/panel` 页面：内联 CSS/JS、零外部依赖，可被 PluginHub 等外部看板以 iframe 直接嵌入；页面自带错误提示与 15 秒自动刷新。
 
 > **Desktop**：`npm run plugin:install -- desktop` · **Web**：`dsh plugin --profile web add token-usage-statistic`
 
@@ -46,7 +46,7 @@ Session 事件（DSH 的真相来源）
 │ backfill   sessionPersistence 增量补历史（后台、限并发）   │
 │ accounts   发现/刷新账户，凭据只在 Host 解析，结果归一化    │
 │ budgets    日/月费用与上限状态                            │
-│ api        summary · accounts · 3 个导出端点              │
+│ api        summary · accounts · panel · 3 个导出端点       │
 └───────────────────────────────────────────────────────────┘
         │ same-origin fetch（仅回环）
         ▼
@@ -82,7 +82,7 @@ src/host/config.ts         配置归一化
 src/host/index.ts          Host 入口 apply()
 src/client/*.ts            React 面板、格式化、i18n、React 绑定
 index.js / client.js       esbuild 构建产物（仓库内提交）
-test/                      vitest 单元测试（135 个）
+test/                      vitest 单元测试（137 个）
 scripts/smoke-client.mjs   对构建后的 client.js 做假 shell 冒烟
 tools/plugin-install.mjs   安装脚本：定位 Desktop 自带 dsh，链接/安装本包
 ```
@@ -192,6 +192,7 @@ CSV 带 UTF-8 BOM、CRLF、双引号转义，并对以 `= + - @` 开头的文本
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| `GET` | `/token-usage-statistic/panel` | 自包含 HTML 页面，供外部看板 iframe 嵌入 |
 | `GET` | `/token-usage-statistic/api/summary` | 用量、费用、预算、回填状态；`days=1\|7\|30\|all` |
 | `GET` | `/token-usage-statistic/api/accounts` | 账户快照；`refresh=1` 触发后台刷新 |
 | `GET` | `/token-usage-statistic/api/export/daily.csv` | 按日 provider/model CSV |
@@ -199,6 +200,20 @@ CSV 带 UTF-8 BOM、CRLF、双引号转义，并对以 `= + - @` 开头的文本
 | `GET` | `/token-usage-statistic/api/export.json` | 版本化 JSON |
 
 所有端点只读、仅回环、`cache-control: no-store`；非回环请求返回 `403`，非 GET/HEAD 返回 `405`。
+
+### 嵌入外部看板
+
+外部看板（例如 PluginHub）无法挂载 DSH 的 React 客户端，可以直接 iframe 嵌入 `panel` 页面：
+
+```html
+<iframe
+  src="http://127.0.0.1:<dsh-web-port>/token-usage-statistic/panel"
+  title="Token 用量统计"
+  style="width: 100%; height: 720px; border: 0"
+></iframe>
+```
+
+页面内联 CSS 与 JS，不加载 CDN 或外部字体；数据通过同源绝对路径 `/token-usage-statistic/api/summary?days=7` 与 `/token-usage-statistic/api/daily?days=7` 获取，每 15 秒自动刷新，失败时显示带 HTTP 状态或错误消息的红色错误条。
 
 ## 数据与迁移
 
@@ -216,7 +231,7 @@ CSV 带 UTF-8 BOM、CRLF、双引号转义，并对以 `= + - @` 开头的文本
 npm install
 npm run build       # esbuild → index.js + client.js
 npm run typecheck   # tsc --noEmit
-npm test            # vitest，135 个用例
+npm test            # vitest，137 个用例
 npm run test:bundle # 对构建后的 client.js 做假 shell 冒烟
 npm run check       # typecheck + build + test + bundle smoke
 ```

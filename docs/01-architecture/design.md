@@ -58,6 +58,7 @@ Panel tabs:
 Host routes:
 
 ```text
+GET /token-usage-statistic/panel
 GET /token-usage-statistic/api/summary
 GET /token-usage-statistic/api/daily
 GET /token-usage-statistic/api/accounts
@@ -67,6 +68,8 @@ GET /token-usage-statistic/api/export.json
 ```
 
 All routes are exact, read-only, loopback-only, and `cache-control: no-store`.
+`/panel` serves one self-contained HTML document (`text/html`) for external
+iframe embedding; it needs no Client bundle or React runtime.
 
 ## Memory Behavior
 
