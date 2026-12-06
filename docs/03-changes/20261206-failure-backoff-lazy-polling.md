@@ -2,6 +2,7 @@
 
 Date: 2026-12-06
 Status: implemented
+Released: 1.2.0 (2026-12-07) — npm + GitHub release v1.2.0
 
 ## 1. Summary
 

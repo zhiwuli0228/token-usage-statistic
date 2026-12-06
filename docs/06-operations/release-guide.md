@@ -8,8 +8,8 @@ No version bump, tag, npm publish, or GitHub release without that instruction.
 
 ## Current State
 
-- Latest published: `1.0.2`
-- `main` contains unreleased performance/UX work
+- Latest published: `1.2.0` (2026-12-07)
+- `main` matches `1.2.0`
 - npm trusted publishing is configured for `zhiwuli0228/token-usage-statistic`, workflow `release.yml`
 
 ## Release Steps

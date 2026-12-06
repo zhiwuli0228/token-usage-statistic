@@ -4,7 +4,7 @@ This file is the **project continuity snapshot**. Update it after every complete
 
 ## Current Phase
 
-The plugin is usable and published. `1.0.2` is the latest npm release. `main` is version `1.1.0` and contains additional performance, UX, and embedding work that has not been released.
+The plugin is usable and published. `1.2.0` is the latest npm release (2026-12-07). `main` matches `1.2.0`; the lazy-polling, failure-backoff, and crash-hardening work went out in that release.
 
 ## Published in 1.0.2
 
@@ -26,11 +26,10 @@ The plugin is usable and published. `1.0.2` is the latest npm release. `main` is
 - [x] GitHub Actions CI and release workflow
 - [x] npm trusted publishing
 
-## On `main`, not yet released
+## Published in 1.1.0
 
 - [x] Default range is today, not 30 days
 - [x] Progressive hydration: today → 7 days → 30 days → all
-- [x] Local snapshot cache (no fetch at activation; first request when the panel opens)
 - [x] Background preload of 7-day and 30-day windows after the panel opens
 - [x] Reuse the widest cached window when widening the range
 - [x] Non-blocking session-title refresh (30s TTL, in-flight dedupe)
@@ -45,10 +44,15 @@ The plugin is usable and published. `1.0.2` is the latest npm release. `main` is
 - [x] `engines.dsh` declared: `>=0.2.1-rc.5 <0.3.0-0 || >=0.2.2-0 <0.3.0-0` (DSH 0.2.x only; 0.1.x and future 0.3.x refuse to install/activate) — verified by semver against `0.2.1-rc.5` and live on a `0.2.2-rc.1` web host (tarball install → activation registered → panel + summary API 200)
 - [x] Dev dependencies refreshed: vitest `5.0.5` → `5.1.0` (the only outdated dev dep)
 - [x] Installer hardening: app-running check is bounded to 5 s; `--force` skips the check entirely; desktop dry-run tests pass `--force`
-- [x] Self-contained `/token-usage-statistic/panel` HTML page for external iframe embedding: inline CSS/JS, six metric cards, cost section, provider and daily tables, range label, manual refresh, visible HTTP/error bar, lazy 15-second auto-refresh (pauses while hidden, backs off after failures), and `esc()` on every HTML interpolation
+- [x] Self-contained `/token-usage-statistic/panel` HTML page for external iframe embedding: inline CSS/JS, six metric cards, cost section, provider and daily tables, range label, manual refresh, visible HTTP/error bar, fixed 15-second auto-refresh, and `esc()` on every HTML interpolation
+
+## Published in 1.2.0 (current `main`)
+
+- [x] Local snapshot cache with a 30-minute TTL; no fetch at client activation — the first request happens when the panel opens
 - [x] Lazy adaptive polling: panel requests start only when opened, pause while hidden/unfocused, resume with an immediate refresh on return, and back off exponentially after failures (summary/daily cap 5 min)
 - [x] Account balance polling is switchable (`accounts.enabled`, default on) and frequency-configurable (`accounts.refreshMs`); a failed refresh cycle doubles the next wait (cap 30 min) instead of hammering the endpoint
 - [x] Crash hardening: every background Host task is rejection-guarded and HTTP response writes tolerate a closed peer, so a failing upstream API can no longer take down the Host
+- [x] `/panel` page auto-refresh made lazy: pauses while the page is hidden and backs off after failures
 
 ## Tests and Verification
 
