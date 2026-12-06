@@ -1,77 +1,5 @@
 "use strict";
 (() => {
-  // src/client/cache.ts
-  var PREFIX = "token-usage-statistic:cache:v3:";
-  var TTL_MS = 30 * 60 * 1e3;
-  var SUMMARY_URL = "/token-usage-statistic/api/summary";
-  var DAILY_URL = "/token-usage-statistic/api/daily";
-  function storage() {
-    try {
-      return typeof localStorage === "undefined" ? null : localStorage;
-    } catch {
-      return null;
-    }
-  }
-  function readCache(key) {
-    const target = storage();
-    if (target === null) return null;
-    try {
-      const raw = target.getItem(PREFIX + key);
-      if (raw === null) return null;
-      const entry = JSON.parse(raw);
-      if (typeof entry.at !== "number" || Date.now() - entry.at > TTL_MS) return null;
-      return entry.data;
-    } catch {
-      return null;
-    }
-  }
-  function writeCache(key, data) {
-    const target = storage();
-    if (target === null) return;
-    try {
-      target.setItem(PREFIX + key, JSON.stringify({ at: Date.now(), data }));
-    } catch {
-    }
-  }
-  function prefetchToday() {
-    if (typeof fetch !== "function") return;
-    if (readCache("summary:1") !== null && readCache("daily:1") !== null) return;
-    void (async () => {
-      try {
-        const [summary, daily] = await Promise.all([
-          fetch(`${SUMMARY_URL}?days=1&recent=20`, { cache: "no-store" }),
-          fetch(`${DAILY_URL}?days=1`, { cache: "no-store" })
-        ]);
-        if (summary.ok) writeCache("summary:1", await summary.json());
-        if (daily.ok) writeCache("daily:1", await daily.json());
-      } catch {
-      }
-    })();
-  }
-  var RANGE_PREFETCH = [7, 30];
-  var prefetchingRanges = false;
-  function prefetchRanges() {
-    if (typeof fetch !== "function" || prefetchingRanges) return;
-    prefetchingRanges = true;
-    void (async () => {
-      try {
-        for (const days of RANGE_PREFETCH) {
-          if (readCache(`summary:${days}`) === null) {
-            const response = await fetch(`${SUMMARY_URL}?days=${days}&recent=20`, { cache: "no-store" });
-            if (response.ok) writeCache(`summary:${days}`, await response.json());
-          }
-          if (readCache(`daily:${days}`) === null) {
-            const response = await fetch(`${DAILY_URL}?days=${days}`, { cache: "no-store" });
-            if (response.ok) writeCache(`daily:${days}`, await response.json());
-          }
-        }
-      } catch {
-      } finally {
-        prefetchingRanges = false;
-      }
-    })();
-  }
-
   // src/client/i18n.ts
   var NS = "token-usage-statistic";
   var EN = {
@@ -292,6 +220,77 @@
         }
       }
     };
+  }
+
+  // src/client/cache.ts
+  var PREFIX = "token-usage-statistic:cache:v3:";
+  var TTL_MS = 30 * 60 * 1e3;
+  var MAX_POLL_MS = 5 * 60 * 1e3;
+  var SUMMARY_URL = "/token-usage-statistic/api/summary";
+  var DAILY_URL = "/token-usage-statistic/api/daily";
+  function storage() {
+    try {
+      return typeof localStorage === "undefined" ? null : localStorage;
+    } catch {
+      return null;
+    }
+  }
+  function readCache(key) {
+    const target = storage();
+    if (target === null) return null;
+    try {
+      const raw = target.getItem(PREFIX + key);
+      if (raw === null) return null;
+      const entry = JSON.parse(raw);
+      if (typeof entry.at !== "number" || Date.now() - entry.at > TTL_MS) return null;
+      return entry.data;
+    } catch {
+      return null;
+    }
+  }
+  function writeCache(key, data) {
+    const target = storage();
+    if (target === null) return;
+    try {
+      target.setItem(PREFIX + key, JSON.stringify({ at: Date.now(), data }));
+    } catch {
+    }
+  }
+  function pollDelay(baseMs, failures, maxMs = MAX_POLL_MS) {
+    if (!Number.isFinite(baseMs) || baseMs <= 0) return 15e3;
+    const count = Number.isFinite(failures) ? Math.max(0, Math.floor(failures)) : 0;
+    if (count === 0) return baseMs;
+    const cap = Math.max(maxMs, baseMs * 2);
+    return Math.min(baseMs * 2 ** Math.min(count, 5), cap);
+  }
+  function isPageActive(requireFocus = true) {
+    if (typeof document === "undefined") return true;
+    if (document.visibilityState === "hidden") return false;
+    if (requireFocus && typeof document.hasFocus === "function" && !document.hasFocus()) return false;
+    return true;
+  }
+  var RANGE_PREFETCH = [7, 30];
+  var prefetchingRanges = false;
+  function prefetchRanges() {
+    if (typeof fetch !== "function" || prefetchingRanges) return;
+    prefetchingRanges = true;
+    void (async () => {
+      try {
+        for (const days of RANGE_PREFETCH) {
+          if (readCache(`summary:${days}`) === null) {
+            const response = await fetch(`${SUMMARY_URL}?days=${days}&recent=20`, { cache: "no-store" });
+            if (response.ok) writeCache(`summary:${days}`, await response.json());
+          }
+          if (readCache(`daily:${days}`) === null) {
+            const response = await fetch(`${DAILY_URL}?days=${days}`, { cache: "no-store" });
+            if (response.ok) writeCache(`daily:${days}`, await response.json());
+          }
+        }
+      } catch {
+      } finally {
+        prefetchingRanges = false;
+      }
+    })();
   }
 
   // src/client/format.ts
@@ -825,6 +824,40 @@
       useCallback(() => 0, [])
     );
   }
+  function usePoller(baseMs, onTick, failuresRef) {
+    useEffect(() => {
+      if (typeof document === "undefined") return;
+      let timer;
+      let stopped = false;
+      const schedule = (delay) => {
+        if (stopped) return;
+        if (timer !== void 0) clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (!isPageActive()) {
+            schedule(baseMs);
+            return;
+          }
+          onTick();
+          schedule(pollDelay(baseMs, failuresRef.current));
+        }, delay);
+      };
+      const wake = () => {
+        if (!isPageActive()) return;
+        if (timer !== void 0) clearTimeout(timer);
+        onTick();
+        schedule(pollDelay(baseMs, failuresRef.current));
+      };
+      schedule(baseMs);
+      document.addEventListener("visibilitychange", wake);
+      document.addEventListener("focus", wake);
+      return () => {
+        stopped = true;
+        if (timer !== void 0) clearTimeout(timer);
+        document.removeEventListener("visibilitychange", wake);
+        document.removeEventListener("focus", wake);
+      };
+    }, [baseMs, onTick, failuresRef]);
+  }
   function useSummary(range) {
     const [data, setData] = useState(() => cachedSummary(range)?.data ?? null);
     const [error, setError] = useState(null);
@@ -832,6 +865,7 @@
     const [phase, setPhase] = useState(() => cachedSummary(range)?.phase ?? "today");
     const [nonce, setNonce] = useState(0);
     const loadedRange = useRef(null);
+    const failures = useRef(0);
     const configured = data?.config?.refreshMs;
     const refreshMs = typeof configured === "number" && Number.isFinite(configured) ? Math.max(3e3, configured) : DEFAULT_REFRESH_MS;
     useEffect(() => {
@@ -856,6 +890,7 @@
       }
       const load = async () => {
         setLoading(true);
+        let failed = false;
         for (const stage of stages) {
           try {
             const response = await fetch(`${SUMMARY_URL}?days=${stage === null ? "all" : encodeURIComponent(String(stage))}&recent=20`, {
@@ -865,6 +900,7 @@
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const payload = await response.json();
             if (cancelled) return;
+            failures.current = 0;
             setData(payload);
             setError(null);
             setPhase(phaseOf(stage, finalStage));
@@ -874,9 +910,11 @@
             if (cancelled || isAbort(cause)) return;
             setError(cause instanceof Error ? cause.message : String(cause));
             loadedRange.current = null;
+            failed = true;
             break;
           }
         }
+        if (failed) failures.current += 1;
         if (!cancelled) setLoading(false);
       };
       void load();
@@ -885,14 +923,8 @@
         controller.abort();
       };
     }, [range, nonce]);
-    useEffect(() => {
-      const timer = setInterval(() => {
-        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-        setNonce((value) => value + 1);
-      }, refreshMs);
-      return () => clearInterval(timer);
-    }, [refreshMs]);
     const refresh = useCallback(() => setNonce((value) => value + 1), []);
+    usePoller(refreshMs, refresh, failures);
     return { data, error, loading, phase, refresh };
   }
   function rangeLabel(range, translate) {
@@ -908,6 +940,7 @@
     const [phase, setPhase] = useState(() => cachedDaily(range)?.phase ?? "today");
     const [nonce, setNonce] = useState(0);
     const loadedRange = useRef(null);
+    const failures = useRef(0);
     useEffect(() => {
       let cancelled = false;
       const controller = new AbortController();
@@ -930,6 +963,7 @@
       }
       const load = async () => {
         setLoading(true);
+        let failed = false;
         for (const stage of stages) {
           try {
             const response = await fetch(`${DAILY_URL}?days=${stage === null ? "all" : encodeURIComponent(String(stage))}`, {
@@ -939,6 +973,7 @@
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const payload = await response.json();
             if (cancelled) return;
+            failures.current = 0;
             setData(payload);
             setError(null);
             setPhase(phaseOf(stage, finalStage));
@@ -948,9 +983,11 @@
             if (cancelled || isAbort(cause)) return;
             setError(cause instanceof Error ? cause.message : String(cause));
             loadedRange.current = null;
+            failed = true;
             break;
           }
         }
+        if (failed) failures.current += 1;
         if (!cancelled) setLoading(false);
       };
       void load();
@@ -959,14 +996,8 @@
         controller.abort();
       };
     }, [range, nonce]);
-    useEffect(() => {
-      const timer = setInterval(() => {
-        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-        setNonce((value) => value + 1);
-      }, DEFAULT_REFRESH_MS);
-      return () => clearInterval(timer);
-    }, []);
     const refresh = useCallback(() => setNonce((value) => value + 1), []);
+    usePoller(DEFAULT_REFRESH_MS, refresh, failures);
     return { data, error, loading, phase, refresh };
   }
   function modelColumns(translate) {
@@ -1259,6 +1290,9 @@
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(true);
     const [request, setRequest] = useState({ nonce: 0, force: false });
+    const failures = useRef(0);
+    const configured = data?.refreshMs;
+    const refreshMs = typeof configured === "number" && Number.isFinite(configured) ? Math.max(6e4, configured) : 6e5;
     useEffect(() => {
       let cancelled = false;
       const controller = new AbortController();
@@ -1269,11 +1303,13 @@
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const payload = await response.json();
           if (cancelled) return;
+          failures.current = 0;
           setData(payload);
           setError(null);
         } catch (cause) {
           if (cancelled) return;
           if (cause !== null && typeof cause === "object" && cause.name === "AbortError") return;
+          failures.current += 1;
           setError(cause instanceof Error ? cause.message : String(cause));
         } finally {
           if (!cancelled) setLoading(false);
@@ -1286,11 +1322,9 @@
         controller.abort();
       };
     }, [request]);
-    useEffect(() => {
-      const timer = setInterval(() => setRequest((value) => ({ nonce: value.nonce + 1, force: false })), 6e4);
-      return () => clearInterval(timer);
-    }, []);
+    const poll = useCallback(() => setRequest((value) => ({ nonce: value.nonce + 1, force: false })), []);
     const refresh = useCallback(() => setRequest((value) => ({ nonce: value.nonce + 1, force: true })), []);
+    usePoller(refreshMs, poll, failures);
     return { data, error, loading, refresh };
   }
   function AccountsPage(props) {
@@ -1642,7 +1676,6 @@
           }
         });
         ctx.effect(() => () => installation.dispose());
-        prefetchToday();
         ctx.slots.inject(
           "sidebar.panellist",
           () => ctx.slots.register(

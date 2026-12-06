@@ -43,6 +43,8 @@ export interface AccountMonitorConfig {
 
 /** Resolved account settings. */
 export interface AccountsConfig {
+  /** Master switch: when false the background refresh loop never queries. */
+  enabled: boolean
   refreshMs: number
   timeoutMs: number
   monitors: AccountMonitorConfig[]
@@ -85,6 +87,23 @@ interface CacheFile {
 }
 
 const MIN_REFRESH_MS = 60_000
+
+/** Upper bound on the exponential backoff after consecutive failures. */
+const MAX_BACKOFF_MS = 30 * 60_000
+
+/**
+ * The delay before the next account cycle.
+ *
+ * A clean cycle waits the configured interval. Each consecutive failed cycle
+ * doubles the wait (so a failing provider endpoint is not hammered), capped at
+ * 30 minutes or the base interval when that is already larger.
+ */
+export function nextCycleDelay(baseMs: number, failures: number): number {
+  if (!Number.isFinite(baseMs) || baseMs <= 0) return 600_000
+  const count = Number.isFinite(failures) ? Math.max(0, Math.floor(failures)) : 0
+  if (count === 0) return baseMs
+  return Math.min(baseMs * 2 ** Math.min(count, 5), Math.max(baseMs, MAX_BACKOFF_MS))
+}
 
 function clampRefresh(value: number, fallback: number): number {
   return Number.isFinite(value) && value >= MIN_REFRESH_MS ? Math.floor(value) : fallback
@@ -149,14 +168,16 @@ export class AccountRegistry {
   private definitions: AccountDefinition[] = []
   private refreshing = false
   private disposed = false
-  private timer: ReturnType<typeof setInterval> | undefined
-  private firstTimer: ReturnType<typeof setTimeout> | undefined
+  private timer: ReturnType<typeof setTimeout> | undefined
+  /** Consecutive refresh cycles that ended with at least one account error. */
+  private failures = 0
 
   constructor(options: AccountRegistryOptions) {
     this.options = options
     this.now = options.now ?? Date.now
     this.options.config = {
       ...options.config,
+      enabled: options.config.enabled !== false,
       refreshMs: clampRefresh(options.config.refreshMs, 600_000),
     }
   }
@@ -196,10 +217,17 @@ export class AccountRegistry {
     }
   }
 
-  /** Refresh every account once; concurrent calls share the running cycle. */
+  /**
+   * Refresh every account once; concurrent calls share the running cycle.
+   *
+   * This method never rejects: discovery failures are logged and treated as a
+   * failed cycle, so a broken provider or settings service cannot surface as an
+   * unhandled rejection in the host.
+   */
   async refresh(): Promise<void> {
     if (this.refreshing || this.disposed) return
     this.refreshing = true
+    let failed = false
     try {
       const definitions = await this.discover()
       this.definitions = definitions
@@ -207,25 +235,51 @@ export class AccountRegistry {
         if (!this.views.has(definition.id)) this.views.set(definition.id, emptyAccount(definition))
       }
       await Promise.all(definitions.map((definition) => this.queryOne(definition)))
+      failed = definitions.some((definition) => this.views.get(definition.id)?.status === 'error')
       await this.persist()
+    } catch (error) {
+      failed = true
+      const message = error instanceof Error ? error.message : String(error)
+      this.options.log?.(`account refresh failed: ${message}`)
     } finally {
       this.refreshing = false
     }
+    this.failures = failed ? this.failures + 1 : 0
   }
 
-  /** Start the initial and periodic refresh; returns its disposer. */
+  /**
+   * Start the periodic refresh; returns its disposer.
+   *
+   * When accounts are disabled this is a no-op: no provider endpoint is ever
+   * queried in the background. After a cycle that ended with errors the next
+   * cycle is delayed exponentially (capped), so a failing endpoint is not
+   * hammered until it recovers.
+   */
   start(): () => void {
-    const schedule = (): void => {
-      if (this.disposed) return
-      void this.refresh()
-    }
-    this.firstTimer = setTimeout(schedule, 1500)
-    this.timer = setInterval(schedule, this.options.config.refreshMs)
+    if (!this.options.config.enabled) return () => {}
+    this.schedule(1500)
     return () => {
       this.disposed = true
-      if (this.firstTimer !== undefined) clearTimeout(this.firstTimer)
-      if (this.timer !== undefined) clearInterval(this.timer)
+      if (this.timer !== undefined) {
+        clearTimeout(this.timer)
+        this.timer = undefined
+      }
     }
+  }
+
+  private schedule(delay: number): void {
+    if (this.disposed) return
+    this.timer = setTimeout(() => {
+      this.timer = undefined
+      void this.runCycle()
+    }, delay)
+  }
+
+  private async runCycle(): Promise<void> {
+    if (this.disposed) return
+    await this.refresh()
+    if (this.disposed) return
+    this.schedule(nextCycleDelay(this.options.config.refreshMs, this.failures))
   }
 
   private async discover(): Promise<AccountDefinition[]> {

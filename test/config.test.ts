@@ -76,9 +76,16 @@ describe('config', () => {
     })
     expect(resolved.accounts.refreshMs).toBe(120000)
     expect(resolved.accounts.timeoutMs).toBe(5000)
+    expect(resolved.accounts.enabled).toBe(true)
     expect(resolved.accounts.monitors).toHaveLength(1)
     expect(resolved.accounts.monitors[0]?.id).toBe('m')
     expect(resolved.budgets).toEqual({ currency: 'CNY', daily: 5, monthly: null })
+  })
+
+  it('lets the balance query be switched off', () => {
+    expect(resolveConfig({}).accounts.enabled).toBe(true)
+    expect(resolveConfig({ accounts: { enabled: false } }).accounts.enabled).toBe(false)
+    expect(resolveConfig({ accounts: { enabled: 0 } }).accounts.enabled).toBe(true)
   })
 
   it('clamps an account refresh below one minute', () => {

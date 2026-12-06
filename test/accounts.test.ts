@@ -1,9 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { AccountRegistry, readMonitors, type AccountServices } from '../src/host/accounts/registry.js'
+import { AccountRegistry, nextCycleDelay, readMonitors, type AccountServices } from '../src/host/accounts/registry.js'
 import { AccountError, fetchJson } from '../src/host/accounts/net.js'
 import {
   parseGenericBalance,
@@ -195,7 +195,7 @@ describe('account registry', () => {
     const instance = new AccountRegistry({
       services: services(),
       dataDir: directory,
-      config: { refreshMs: 600000, timeoutMs: 15000, monitors },
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors },
       version: '0.2.0',
       fetchImpl,
     })
@@ -217,7 +217,7 @@ describe('account registry', () => {
         deepseekAccount: { getState: async () => ({ status: 'signed-out' }) },
       }),
       dataDir: directory,
-      config: { refreshMs: 600000, timeoutMs: 15000, monitors: [] },
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [] },
       version: '0.2.0',
       fetchImpl: fakeFetch({}).fetchImpl,
     })
@@ -232,7 +232,7 @@ describe('account registry', () => {
     const instance = new AccountRegistry({
       services: services(),
       dataDir: directory,
-      config: { refreshMs: 600000, timeoutMs: 15000, monitors: [] },
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [] },
       version: '0.2.0',
       fetchImpl: async (url: string) => {
         if (new URL(url).host === 'api.z.ai') throw new Error('upstream down')
@@ -257,7 +257,7 @@ describe('account registry', () => {
     const instance = new AccountRegistry({
       services: services(),
       dataDir: directory,
-      config: { refreshMs: 600000, timeoutMs: 15000, monitors },
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors },
       version: '0.2.0',
       fetchImpl,
     })
@@ -265,5 +265,60 @@ describe('account registry', () => {
     const account = instance.snapshot().accounts.find((entry) => entry.id === 'locked')
     expect(account).toMatchObject({ status: 'unconfigured', configured: false })
     expect(calls.some((url) => url.includes('locked.example.com'))).toBe(false)
+  })
+
+  it('never rejects when discovery itself fails', async () => {
+    const directory = await tempDir()
+    const logs: string[] = []
+    const instance = new AccountRegistry({
+      services: {
+        get: () => {
+          throw new Error('settings unavailable')
+        },
+      },
+      dataDir: directory,
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [] },
+      version: '0.2.0',
+      fetchImpl: async () => json({}),
+      log: (message) => logs.push(message),
+    })
+    await expect(instance.refresh()).resolves.toBeUndefined()
+    expect(logs.some((message) => message.includes('settings unavailable'))).toBe(true)
+    expect(instance.snapshot().accounts).toEqual([])
+  })
+
+  it('starts no background refresh when accounts are disabled', async () => {
+    vi.useFakeTimers()
+    try {
+      const directory = await tempDir()
+      let calls = 0
+      const instance = new AccountRegistry({
+        services: services(),
+        dataDir: directory,
+        config: { enabled: false, refreshMs: 600000, timeoutMs: 15000, monitors: [] },
+        version: '0.2.0',
+        fetchImpl: async () => {
+          calls += 1
+          return json({})
+        },
+      })
+      const dispose = instance.start()
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(calls).toBe(0)
+      dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('backs off exponentially after failed cycles', () => {
+    expect(nextCycleDelay(600000, 0)).toBe(600000)
+    expect(nextCycleDelay(600000, 1)).toBe(1200000)
+    expect(nextCycleDelay(600000, 2)).toBe(1800000)
+    expect(nextCycleDelay(60000, 3)).toBe(480000)
+    expect(nextCycleDelay(60000, 5)).toBe(1800000)
+    expect(nextCycleDelay(60_000, 99)).toBe(1800000)
+    expect(nextCycleDelay(Number.NaN, 1)).toBe(600000)
+    expect(nextCycleDelay(600000, -1)).toBe(600000)
   })
 })

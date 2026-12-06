@@ -18,7 +18,7 @@ import type {
   SessionUsageView,
   UsageSnapshot,
 } from '../host/types.js'
-import { DAILY_URL, SUMMARY_URL, prefetchRanges, readCache, writeCache } from './cache.js'
+import { DAILY_URL, SUMMARY_URL, isPageActive, pollDelay, prefetchRanges, readCache, writeCache } from './cache.js'
 import { formatClock, formatCompact, formatCost, formatDateTime, formatInteger, formatMoney, formatPercent, shortSessionId } from './format.js'
 import type { LocaleLike, Translate } from './i18n.js'
 import { h, useCallback, useEffect, useRef, useState, useSyncExternalStore } from './react.js'
@@ -511,6 +511,51 @@ function useLocaleRevision(locale: LocaleLike): number {
   )
 }
 
+/**
+ * Lazy adaptive polling.
+ *
+ * The tick only fires while the page is visible and focused; while the user is
+ * away the timer idles without requesting anything. On return (visibility or
+ * focus) one refresh runs immediately. After consecutive failures the interval
+ * backs off exponentially; a success resets it. `onTick` and `failuresRef` must
+ * be stable (a `useCallback` and a `useRef`), otherwise the effect would reset
+ * the timer on every render and defeat the backoff.
+ */
+function usePoller(baseMs: number, onTick: () => void, failuresRef: { current: number }): void {
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const schedule = (delay: number): void => {
+      if (stopped) return
+      if (timer !== undefined) clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (!isPageActive()) {
+          schedule(baseMs)
+          return
+        }
+        onTick()
+        schedule(pollDelay(baseMs, failuresRef.current))
+      }, delay)
+    }
+    const wake = (): void => {
+      if (!isPageActive()) return
+      if (timer !== undefined) clearTimeout(timer)
+      onTick()
+      schedule(pollDelay(baseMs, failuresRef.current))
+    }
+    schedule(baseMs)
+    document.addEventListener('visibilitychange', wake)
+    document.addEventListener('focus', wake)
+    return () => {
+      stopped = true
+      if (timer !== undefined) clearTimeout(timer)
+      document.removeEventListener('visibilitychange', wake)
+      document.removeEventListener('focus', wake)
+    }
+  }, [baseMs, onTick, failuresRef])
+}
+
 interface SummaryState {
   data: UsageSnapshot | null
   error: string | null
@@ -527,6 +572,7 @@ function useSummary(range: SummaryRange): SummaryState {
   const [phase, setPhase] = useState<LoadPhase>(() => cachedSummary(range)?.phase ?? 'today')
   const [nonce, setNonce] = useState(0)
   const loadedRange = useRef<SummaryRange | null>(null)
+  const failures = useRef(0)
 
   const configured = data?.config?.refreshMs
   const refreshMs = typeof configured === 'number' && Number.isFinite(configured) ? Math.max(3000, configured) : DEFAULT_REFRESH_MS
@@ -557,6 +603,7 @@ function useSummary(range: SummaryRange): SummaryState {
 
     const load = async (): Promise<void> => {
       setLoading(true)
+      let failed = false
       for (const stage of stages) {
         try {
           const response = await fetch(`${SUMMARY_URL}?days=${stage === null ? 'all' : encodeURIComponent(String(stage))}&recent=20`, {
@@ -566,6 +613,7 @@ function useSummary(range: SummaryRange): SummaryState {
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
           const payload = (await response.json()) as UsageSnapshot
           if (cancelled) return
+          failures.current = 0
           setData(payload)
           setError(null)
           setPhase(phaseOf(stage, finalStage))
@@ -575,9 +623,11 @@ function useSummary(range: SummaryRange): SummaryState {
           if (cancelled || isAbort(cause)) return
           setError(cause instanceof Error ? cause.message : String(cause))
           loadedRange.current = null
+          failed = true
           break
         }
       }
+      if (failed) failures.current += 1
       if (!cancelled) setLoading(false)
     }
     void load()
@@ -587,15 +637,8 @@ function useSummary(range: SummaryRange): SummaryState {
     }
   }, [range, nonce])
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      setNonce((value) => value + 1)
-    }, refreshMs)
-    return () => clearInterval(timer)
-  }, [refreshMs])
-
   const refresh = useCallback(() => setNonce((value) => value + 1), [])
+  usePoller(refreshMs, refresh, failures)
   return { data, error, loading, phase, refresh }
 }
 
@@ -622,6 +665,7 @@ function useDaily(range: SummaryRange): DailyState {
   const [phase, setPhase] = useState<LoadPhase>(() => cachedDaily(range)?.phase ?? 'today')
   const [nonce, setNonce] = useState(0)
   const loadedRange = useRef<SummaryRange | null>(null)
+  const failures = useRef(0)
 
   useEffect(() => {
     let cancelled = false
@@ -649,6 +693,7 @@ function useDaily(range: SummaryRange): DailyState {
 
     const load = async (): Promise<void> => {
       setLoading(true)
+      let failed = false
       for (const stage of stages) {
         try {
           const response = await fetch(`${DAILY_URL}?days=${stage === null ? 'all' : encodeURIComponent(String(stage))}`, {
@@ -658,6 +703,7 @@ function useDaily(range: SummaryRange): DailyState {
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
           const payload = (await response.json()) as DailyPayload
           if (cancelled) return
+          failures.current = 0
           setData(payload)
           setError(null)
           setPhase(phaseOf(stage, finalStage))
@@ -667,9 +713,11 @@ function useDaily(range: SummaryRange): DailyState {
           if (cancelled || isAbort(cause)) return
           setError(cause instanceof Error ? cause.message : String(cause))
           loadedRange.current = null
+          failed = true
           break
         }
       }
+      if (failed) failures.current += 1
       if (!cancelled) setLoading(false)
     }
     void load()
@@ -679,15 +727,8 @@ function useDaily(range: SummaryRange): DailyState {
     }
   }, [range, nonce])
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      setNonce((value) => value + 1)
-    }, DEFAULT_REFRESH_MS)
-    return () => clearInterval(timer)
-  }, [])
-
   const refresh = useCallback(() => setNonce((value) => value + 1), [])
+  usePoller(DEFAULT_REFRESH_MS, refresh, failures)
   return { data, error, loading, phase, refresh }
 }
 
@@ -1063,6 +1104,12 @@ function useAccounts(): AccountsState {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [request, setRequest] = useState<{ nonce: number; force: boolean }>({ nonce: 0, force: false })
+  const failures = useRef(0)
+
+  // The client only re-reads the snapshot; refresh it no faster than the Host
+  // refreshes the underlying balances (accounts.refreshMs), at least a minute.
+  const configured = data?.refreshMs
+  const refreshMs = typeof configured === 'number' && Number.isFinite(configured) ? Math.max(60000, configured) : 600000
 
   useEffect(() => {
     let cancelled = false
@@ -1074,11 +1121,13 @@ function useAccounts(): AccountsState {
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
         const payload = (await response.json()) as AccountsPayload
         if (cancelled) return
+        failures.current = 0
         setData(payload)
         setError(null)
       } catch (cause) {
         if (cancelled) return
         if (cause !== null && typeof cause === 'object' && (cause as { name?: string }).name === 'AbortError') return
+        failures.current += 1
         setError(cause instanceof Error ? cause.message : String(cause))
       } finally {
         if (!cancelled) setLoading(false)
@@ -1092,12 +1141,9 @@ function useAccounts(): AccountsState {
     }
   }, [request])
 
-  useEffect(() => {
-    const timer = setInterval(() => setRequest((value) => ({ nonce: value.nonce + 1, force: false })), 60000)
-    return () => clearInterval(timer)
-  }, [])
-
+  const poll = useCallback(() => setRequest((value) => ({ nonce: value.nonce + 1, force: false })), [])
   const refresh = useCallback(() => setRequest((value) => ({ nonce: value.nonce + 1, force: true })), [])
+  usePoller(refreshMs, poll, failures)
   return { data, error, loading, refresh }
 }
 

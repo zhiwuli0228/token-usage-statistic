@@ -57,6 +57,15 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/**
+ * Run a fire-and-forget background task. A rejection is logged, never left
+ * unhandled: an unhandled rejection can terminate the whole host process.
+ */
+function settle(label: string, task: Promise<unknown> | undefined): void {
+  if (task === undefined) return
+  void task.catch((error) => warn(`${label} failed:`, describeError(error)))
+}
+
 /** Write a small activation receipt beside the ledger. */
 function createActivationRecorder(dataFile: string): (patch: Record<string, unknown>) => Promise<void> {
   const file = path.join(path.dirname(dataFile), 'activation.json')
@@ -106,13 +115,13 @@ export async function apply(ctx: HostContext, config?: unknown): Promise<void> {
     const collected = collector.observe(session, event)
     if (collected === null) return
     if (!store.apply(collected.sample)) return
-    void ledger.append(collected.sample)
+    settle('ledger append', ledger.append(collected.sample))
   }
 
   ctx.effect(() => ctx.on('session/event', (session: { id?: string }, event: EventLike) => ingest(session, event)))
   ctx.effect(() => ctx.on('session/disposed', (session: { id?: string }) => collector.forget(session?.id)))
   ctx.effect(() => () => {
-    void ledger.flush()
+    settle('ledger flush', ledger.flush())
   })
 
   ctx.inject(['webServer'], (scope) => {
@@ -127,7 +136,7 @@ export async function apply(ctx: HostContext, config?: unknown): Promise<void> {
       accounts: () => registry?.snapshot() ?? emptyAccountsPayload(settings.accounts.refreshMs),
       budgets: (now: number) => budgetState(store, settings.budgets, now),
       refreshAccounts: () => {
-        void registry?.refresh()
+        settle('account refresh', registry?.refresh())
       },
       refreshMs: settings.refreshMs,
       sessionNames,
@@ -142,10 +151,10 @@ export async function apply(ctx: HostContext, config?: unknown): Promise<void> {
       } catch {
         origin = undefined
       }
-      void recordActivation({ route: 'registered', origin, paths: Object.values(ROUTES) })
+      settle('activation receipt', recordActivation({ route: 'registered', origin, paths: Object.values(ROUTES) }))
     } catch (error) {
       warn('web route registration failed:', describeError(error))
-      void recordActivation({ route: 'failed', error: describeError(error) })
+      settle('activation receipt', recordActivation({ route: 'failed', error: describeError(error) }))
     }
   })
 
@@ -155,7 +164,7 @@ export async function apply(ctx: HostContext, config?: unknown): Promise<void> {
         workspaceRegistry: scope.get('workspaceRegistry') as { list(): WorkspaceLike[] } | undefined,
         sessionQuery: scope.get('sessionQuery') as SessionQueryLike | undefined,
       })
-      void sessionNames.refresh(store.sessionIds())
+      settle('session names', sessionNames.refresh(store.sessionIds()))
     } catch (error) {
       warn('workspace/session-name services unavailable:', describeError(error))
     }
@@ -170,7 +179,7 @@ export async function apply(ctx: HostContext, config?: unknown): Promise<void> {
       log: (message) => warn(message),
     })
     if (typeof (registry as AccountRegistry & { loadCache?: () => Promise<void> }).loadCache === 'function') {
-      void registry.loadCache()
+      settle('account cache', registry.loadCache())
     }
     scope.effect(() => registry?.start() ?? (() => {}))
   })
@@ -190,7 +199,7 @@ export async function apply(ctx: HostContext, config?: unknown): Promise<void> {
       })
       scope.effect(() => {
         const timer = setTimeout(() => {
-          void backfill?.run()
+          settle('backfill', backfill?.run())
         }, 1500)
         return () => clearTimeout(timer)
       })

@@ -60,8 +60,8 @@ npm run check         # typecheck + build + test + bundle smoke
 ### Client / Cache
 
 - cache TTL
-- today prefetch
-- 7/30 preload
+- 7/30 preload after the panel opens
+- poll delay backoff and page-activity gating
 - first-frame render
 - bundle smoke
 

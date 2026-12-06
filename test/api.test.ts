@@ -183,6 +183,37 @@ describe('summary route', () => {
     const response = await call(handlerWith({ store }), 'GET', ROUTES.summary)
     expect(response.status).toBe(500)
   })
+
+  it('ignores a peer that went away mid-response', async () => {
+    const handler = handlerWith()
+    const response = {
+      destroyed: true,
+      writableEnded: false,
+      writeHead() {
+        throw new Error('headers sent')
+      },
+      end() {},
+    }
+    await expect(handler({ method: 'GET', url: ROUTES.summary } as never, response as never)).resolves.toBeUndefined()
+  })
+
+  it('swallows a response write failure', async () => {
+    const handler = handlerWith()
+    const state = { status: 0, headers: {} as Record<string, string>, body: '' }
+    const response = {
+      state,
+      writeHead(status: number, headers: Record<string, string>) {
+        state.status = status
+        Object.assign(state.headers, headers)
+        return this
+      },
+      end() {
+        throw new Error('socket closed')
+      },
+    }
+    await expect(handler({ method: 'GET', url: ROUTES.summary } as never, response as never)).resolves.toBeUndefined()
+    expect(state.status).toBe(200)
+  })
 })
 
 describe('accounts route', () => {
@@ -228,6 +259,17 @@ describe('panel route', () => {
     expect(response.status).toBe(200)
     expect(response.headers['content-type']).toContain('text/html')
     expect(response.body).toBe('')
+  })
+
+  it('inline script parses and auto-refresh is lazy with backoff', async () => {
+    const response = await call(handlerWith(), 'GET', ROUTES.panel)
+    const script = /<script>([\s\S]*?)<\/script>/.exec(response.body)?.[1] ?? ''
+    expect(script.length).toBeGreaterThan(0)
+    expect(() => new Function(script)).not.toThrow()
+    expect(script).toContain('visibilitychange')
+    expect(script).toContain('pollDelay')
+    expect(script).not.toContain('setInterval(refresh')
+    expect(response.body).toContain('页面不可见时暂停')
   })
 })
 

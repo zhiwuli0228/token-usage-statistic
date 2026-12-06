@@ -101,7 +101,7 @@ Must not import React, use JSX, read the ledger, or call credentials.
 
 ### `cache.ts`
 
-LocalStorage snapshot cache, today prefetch, range preload.
+LocalStorage snapshot cache, lazy adaptive polling, range preload.
 
 Must be best-effort and tolerate disabled/full storage.
 

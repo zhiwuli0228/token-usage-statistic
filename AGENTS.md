@@ -437,7 +437,7 @@ Wiring only: load ledger, create services, register routes, start backfill and a
 ### 6.15 Client Modules
 
 - `panel.ts`: presentation, tabs, ranges, chart state
-- `cache.ts`: localStorage snapshots, today prefetch, range preload
+- `cache.ts`: localStorage snapshots, lazy adaptive polling, range preload
 - `plugin.ts`: slot registration and sidebar icon
 - `i18n.ts`: EN/ZH dictionaries and locale binding
 - `format.ts`: formatting only
@@ -645,7 +645,8 @@ Required tests for relevant changes:
 ### Client
 
 - cache read/write/TTL and malformed entries
-- today prefetch and 7/30 preload
+- no prefetch at activation; 7/30 preload after the panel opens
+- poll delay backoff and page-activity gating
 - first-frame render with a fake React
 - bundle smoke for built `client.js`
 

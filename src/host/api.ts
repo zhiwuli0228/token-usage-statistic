@@ -61,19 +61,31 @@ export function isLoopbackRequest(request: IncomingMessage): boolean {
   return address === '::1' || address.startsWith('127.') || address.startsWith('::ffff:127.')
 }
 
-function writeHeaders(response: ServerResponse, status: number, headers: Record<string, string>): void {
-  response.writeHead(status, headers)
+/**
+ * Write one response, tolerating a peer that went away.
+ *
+ * A request handler must never fail the host because the client disconnected
+ * mid-response, so every write is guarded: once the response is finished or
+ * destroyed (or any write throws) the payload is dropped silently.
+ */
+function writeResponse(response: ServerResponse, status: number, headers: Record<string, string>, body?: string): void {
+  try {
+    if (response.writableEnded || response.destroyed) return
+    response.writeHead(status, headers)
+    response.end(body)
+  } catch {
+    /* the peer may have gone away; a failed write must not fail the host */
+  }
 }
 
 /** Write one JSON response. */
 export function sendJson(response: ServerResponse, status: number, body: unknown, method = 'GET'): void {
   const payload = JSON.stringify(body)
-  writeHeaders(response, status, {
+  writeResponse(response, status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'content-length': String(Buffer.byteLength(payload)),
-  })
-  response.end(method === 'HEAD' ? undefined : payload)
+  }, method === 'HEAD' ? undefined : payload)
 }
 
 /** Write one download response. */
@@ -84,23 +96,21 @@ export function sendDownload(
   payload: string,
   method = 'GET',
 ): void {
-  writeHeaders(response, 200, {
+  writeResponse(response, 200, {
     'content-type': contentType,
     'cache-control': 'no-store',
     'content-disposition': `attachment; filename="${filename}"`,
     'content-length': String(Buffer.byteLength(payload)),
-  })
-  response.end(method === 'HEAD' ? undefined : payload)
+  }, method === 'HEAD' ? undefined : payload)
 }
 
 /** Write one HTML response. */
 export function sendHtml(response: ServerResponse, status: number, html: string, method = 'GET'): void {
-  writeHeaders(response, status, {
+  writeResponse(response, status, {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
     'content-length': String(Buffer.byteLength(html)),
-  })
-  response.end(method === 'HEAD' ? undefined : html)
+  }, method === 'HEAD' ? undefined : html)
 }
 
 /** Idle backfill status used before the historical scan is wired. */

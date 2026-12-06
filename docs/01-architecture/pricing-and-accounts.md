@@ -76,8 +76,9 @@ accounts:
 
 ### Refresh behavior
 
-- Background refresh defaults to 10 minutes.
-- The panel's refresh button forces one refresh.
+- Background refresh defaults to 10 minutes (`accounts.refreshMs`, 1 minute to 24 hours) and can be switched off with `accounts.enabled: false`.
+- A failed cycle doubles the next wait (capped at 30 minutes); a clean cycle resets it.
+- The panel's refresh button forces one refresh (also works while the background loop is disabled).
 - `accounts.json` is written after each successful refresh.
 - A stale cached snapshot is shown with a `stale` marker until the next success.
 

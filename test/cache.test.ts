@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { prefetchRanges, prefetchToday, readCache, writeCache } from '../src/client/cache.js'
+import { isPageActive, pollDelay, prefetchRanges, readCache, writeCache } from '../src/client/cache.js'
 
 class MemoryStorage {
   private readonly map = new Map<string, string>()
@@ -63,24 +63,6 @@ describe('snapshot cache', () => {
     expect(readCache('summary:1')).toBeNull()
   })
 
-  it('prefetches today into both caches', async () => {
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      return {
-        ok: true,
-        async json() {
-          return url.includes('summary') ? { schemaVersion: 2, kind: 'summary' } : { schemaVersion: 2, kind: 'daily' }
-        },
-      }
-    }) as unknown as typeof fetch
-
-    prefetchToday()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-
-    expect(readCache('summary:1')).toEqual({ schemaVersion: 2, kind: 'summary' })
-    expect(readCache('daily:1')).toEqual({ schemaVersion: 2, kind: 'daily' })
-  })
-
   it('prefetches the 7 and 30 day windows', async () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -99,5 +81,37 @@ describe('snapshot cache', () => {
       expect(readCache(`summary:${days}`)).toEqual({ schemaVersion: 2, kind: 'summary' })
       expect(readCache(`daily:${days}`)).toEqual({ schemaVersion: 2, kind: 'daily' })
     }
+  })
+})
+
+describe('polling', () => {
+  it('keeps the base delay while there are no failures', () => {
+    expect(pollDelay(15000, 0)).toBe(15000)
+    expect(pollDelay(60000, 0)).toBe(60000)
+  })
+
+  it('doubles the delay per consecutive failure and caps it', () => {
+    expect(pollDelay(15000, 1)).toBe(30000)
+    expect(pollDelay(15000, 2)).toBe(60000)
+    expect(pollDelay(15000, 3)).toBe(120000)
+    expect(pollDelay(15000, 4)).toBe(240000)
+    expect(pollDelay(15000, 5)).toBe(300000)
+    expect(pollDelay(15000, 99)).toBe(300000)
+  })
+
+  it('never backs off below the base interval', () => {
+    expect(pollDelay(600000, 1)).toBe(1200000)
+    expect(pollDelay(600000, 5)).toBe(1200000)
+  })
+
+  it('falls back safely for malformed input', () => {
+    expect(pollDelay(0, 1)).toBe(15000)
+    expect(pollDelay(Number.NaN, 1)).toBe(15000)
+    expect(pollDelay(15000, -3)).toBe(15000)
+    expect(pollDelay(15000, Number.NaN)).toBe(15000)
+  })
+
+  it('treats a missing document as active', () => {
+    expect(isPageActive()).toBe(true)
   })
 })

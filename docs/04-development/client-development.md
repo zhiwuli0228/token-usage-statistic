@@ -37,8 +37,8 @@ It reads only the Host's HTTP routes.
 `src/client/cache.ts`:
 
 - `readCache` / `writeCache` with a 30-minute TTL
-- `prefetchToday` at client activation
 - `prefetchRanges` after the panel opens (7 and 30 days)
+- `pollDelay` / `isPageActive`: adaptive, lazy polling (see `docs/01-architecture/ui-loading-strategy.md`)
 
 `useSummary` / `useDaily`:
 
@@ -46,6 +46,7 @@ It reads only the Host's HTTP routes.
 - otherwise use the widest shorter cache
 - fetch only missing stages
 - default range is Today
+- poll only while the page is visible and focused, and back off after failures
 
 ## i18n
 

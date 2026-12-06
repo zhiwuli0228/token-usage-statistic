@@ -311,7 +311,7 @@ var PANEL_HTML = `<!doctype html>
     </table>
   </section>
 
-  <footer>\u6570\u636E\u6BCF 15 \u79D2\u81EA\u52A8\u5237\u65B0 \xB7 \u4EC5\u672C\u673A\u56DE\u73AF\u53EF\u8BFB</footer>
+  <footer>\u6570\u636E\u6BCF 15 \u79D2\u5237\u65B0 \xB7 \u9875\u9762\u4E0D\u53EF\u89C1\u65F6\u6682\u505C \xB7 \u4EC5\u672C\u673A\u56DE\u73AF\u53EF\u8BFB</footer>
 </main>
 <script>
 (function () {
@@ -319,8 +319,11 @@ var PANEL_HTML = `<!doctype html>
 
   var SUMMARY_URL = '/token-usage-statistic/api/summary?days=7'
   var DAILY_URL = '/token-usage-statistic/api/daily?days=7'
-  var REFRESH_MS = 15000
+  var BASE_MS = 15000
+  var MAX_MS = 5 * 60 * 1000
   var busy = false
+  var failures = 0
+  var timer = null
 
   /** Escape one value before it reaches innerHTML. */
   function esc(value) {
@@ -483,15 +486,51 @@ var PANEL_HTML = `<!doctype html>
       errors.push('\u6309\u65E5\u6570\u636E\u52A0\u8F7D\u5931\u8D25\uFF1A' + messageOf(error))
     }
 
-    if (errors.length > 0) showError(errors.join('\uFF1B'))
+    if (errors.length > 0) {
+      failures += 1
+      showError(errors.join('\uFF1B'))
+    } else {
+      failures = 0
+    }
     busy = false
     if (button) button.disabled = false
   }
 
+  /** The page is on screen; auto-refresh pauses while it is hidden. */
+  function visible() {
+    return typeof document.visibilityState !== 'string' || document.visibilityState !== 'hidden'
+  }
+
+  /** Next refresh delay: the base interval, doubled per consecutive failure. */
+  function pollDelay() {
+    if (failures === 0) return BASE_MS
+    var steps = Math.min(failures, 5)
+    return Math.min(BASE_MS * Math.pow(2, steps), MAX_MS)
+  }
+
+  function schedule() {
+    if (timer) window.clearTimeout(timer)
+    timer = window.setTimeout(function () {
+      timer = null
+      // Lazy refresh: while the page is hidden no request is made; the timer
+      // simply checks again later instead of hammering a failing API.
+      if (!visible()) { schedule(); return }
+      refresh().then(schedule, schedule)
+    }, pollDelay())
+  }
+
+  function wake() {
+    if (!visible()) return
+    if (timer) { window.clearTimeout(timer); timer = null }
+    refresh().then(schedule, schedule)
+  }
+
+  document.addEventListener('visibilitychange', wake)
+  window.addEventListener('focus', wake)
+
   var button = document.getElementById('refresh')
-  if (button) button.addEventListener('click', refresh)
-  void refresh()
-  window.setInterval(refresh, REFRESH_MS)
+  if (button) button.addEventListener('click', function () { refresh().then(schedule, schedule) })
+  void refresh().then(schedule, schedule)
 })()
 </script>
 </body>
@@ -527,34 +566,36 @@ function isLoopbackRequest(request) {
   if (typeof address !== "string" || address === "") return true;
   return address === "::1" || address.startsWith("127.") || address.startsWith("::ffff:127.");
 }
-function writeHeaders(response, status, headers) {
-  response.writeHead(status, headers);
+function writeResponse(response, status, headers, body) {
+  try {
+    if (response.writableEnded || response.destroyed) return;
+    response.writeHead(status, headers);
+    response.end(body);
+  } catch {
+  }
 }
 function sendJson(response, status, body, method = "GET") {
   const payload = JSON.stringify(body);
-  writeHeaders(response, status, {
+  writeResponse(response, status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
     "content-length": String(Buffer.byteLength(payload))
-  });
-  response.end(method === "HEAD" ? void 0 : payload);
+  }, method === "HEAD" ? void 0 : payload);
 }
 function sendDownload(response, contentType, filename, payload, method = "GET") {
-  writeHeaders(response, 200, {
+  writeResponse(response, 200, {
     "content-type": contentType,
     "cache-control": "no-store",
     "content-disposition": `attachment; filename="${filename}"`,
     "content-length": String(Buffer.byteLength(payload))
-  });
-  response.end(method === "HEAD" ? void 0 : payload);
+  }, method === "HEAD" ? void 0 : payload);
 }
 function sendHtml(response, status, html, method = "GET") {
-  writeHeaders(response, status, {
+  writeResponse(response, status, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "content-length": String(Buffer.byteLength(html))
-  });
-  response.end(method === "HEAD" ? void 0 : html);
+  }, method === "HEAD" ? void 0 : html);
 }
 var IDLE_BACKFILL = {
   state: "idle",
@@ -917,6 +958,13 @@ function parseGenericSubscription(json, mapping) {
 
 // src/host/accounts/registry.ts
 var MIN_REFRESH_MS = 6e4;
+var MAX_BACKOFF_MS = 30 * 6e4;
+function nextCycleDelay(baseMs, failures) {
+  if (!Number.isFinite(baseMs) || baseMs <= 0) return 6e5;
+  const count2 = Number.isFinite(failures) ? Math.max(0, Math.floor(failures)) : 0;
+  if (count2 === 0) return baseMs;
+  return Math.min(baseMs * 2 ** Math.min(count2, 5), Math.max(baseMs, MAX_BACKOFF_MS));
+}
 function clampRefresh(value, fallback) {
   return Number.isFinite(value) && value >= MIN_REFRESH_MS ? Math.floor(value) : fallback;
 }
@@ -975,12 +1023,14 @@ var AccountRegistry = class {
   refreshing = false;
   disposed = false;
   timer;
-  firstTimer;
+  /** Consecutive refresh cycles that ended with at least one account error. */
+  failures = 0;
   constructor(options) {
     this.options = options;
     this.now = options.now ?? Date.now;
     this.options.config = {
       ...options.config,
+      enabled: options.config.enabled !== false,
       refreshMs: clampRefresh(options.config.refreshMs, 6e5)
     };
   }
@@ -1015,10 +1065,17 @@ var AccountRegistry = class {
       accounts
     };
   }
-  /** Refresh every account once; concurrent calls share the running cycle. */
+  /**
+   * Refresh every account once; concurrent calls share the running cycle.
+   *
+   * This method never rejects: discovery failures are logged and treated as a
+   * failed cycle, so a broken provider or settings service cannot surface as an
+   * unhandled rejection in the host.
+   */
   async refresh() {
     if (this.refreshing || this.disposed) return;
     this.refreshing = true;
+    let failed = false;
     try {
       const definitions = await this.discover();
       this.definitions = definitions;
@@ -1026,24 +1083,49 @@ var AccountRegistry = class {
         if (!this.views.has(definition.id)) this.views.set(definition.id, emptyAccount(definition));
       }
       await Promise.all(definitions.map((definition) => this.queryOne(definition)));
+      failed = definitions.some((definition) => this.views.get(definition.id)?.status === "error");
       await this.persist();
+    } catch (error) {
+      failed = true;
+      const message = error instanceof Error ? error.message : String(error);
+      this.options.log?.(`account refresh failed: ${message}`);
     } finally {
       this.refreshing = false;
     }
+    this.failures = failed ? this.failures + 1 : 0;
   }
-  /** Start the initial and periodic refresh; returns its disposer. */
+  /**
+   * Start the periodic refresh; returns its disposer.
+   *
+   * When accounts are disabled this is a no-op: no provider endpoint is ever
+   * queried in the background. After a cycle that ended with errors the next
+   * cycle is delayed exponentially (capped), so a failing endpoint is not
+   * hammered until it recovers.
+   */
   start() {
-    const schedule = () => {
-      if (this.disposed) return;
-      void this.refresh();
+    if (!this.options.config.enabled) return () => {
     };
-    this.firstTimer = setTimeout(schedule, 1500);
-    this.timer = setInterval(schedule, this.options.config.refreshMs);
+    this.schedule(1500);
     return () => {
       this.disposed = true;
-      if (this.firstTimer !== void 0) clearTimeout(this.firstTimer);
-      if (this.timer !== void 0) clearInterval(this.timer);
+      if (this.timer !== void 0) {
+        clearTimeout(this.timer);
+        this.timer = void 0;
+      }
     };
+  }
+  schedule(delay) {
+    if (this.disposed) return;
+    this.timer = setTimeout(() => {
+      this.timer = void 0;
+      void this.runCycle();
+    }, delay);
+  }
+  async runCycle() {
+    if (this.disposed) return;
+    await this.refresh();
+    if (this.disposed) return;
+    this.schedule(nextCycleDelay(this.options.config.refreshMs, this.failures));
   }
   async discover() {
     const definitions = [];
@@ -1937,6 +2019,7 @@ function resolveConfig(input) {
     pricingRules: rules,
     pricedProviders: providers.length > 0 ? providers : [...DEFAULT_PRICED_PROVIDERS],
     accounts: {
+      enabled: accountsRaw.enabled === void 0 ? true : accountsRaw.enabled !== false,
       refreshMs: Number.isFinite(accountRefresh) && accountRefresh >= 6e4 ? Math.min(Math.floor(accountRefresh), 864e5) : 6e5,
       timeoutMs: Number.isFinite(accountTimeout) && accountTimeout >= 1e3 ? Math.min(Math.floor(accountTimeout), 6e4) : 15e3,
       monitors: readMonitors(accountsRaw.monitors)
@@ -2558,6 +2641,10 @@ function warn(...values) {
 function describeError2(error) {
   return error instanceof Error ? error.message : String(error);
 }
+function settle(label, task) {
+  if (task === void 0) return;
+  void task.catch((error) => warn(`${label} failed:`, describeError2(error)));
+}
 function createActivationRecorder(dataFile) {
   const file = path4.join(path4.dirname(dataFile), "activation.json");
   return async (patch) => {
@@ -2601,12 +2688,12 @@ async function apply(ctx, config) {
     const collected = collector.observe(session, event);
     if (collected === null) return;
     if (!store.apply(collected.sample)) return;
-    void ledger.append(collected.sample);
+    settle("ledger append", ledger.append(collected.sample));
   };
   ctx.effect(() => ctx.on("session/event", (session, event) => ingest(session, event)));
   ctx.effect(() => ctx.on("session/disposed", (session) => collector.forget(session?.id)));
   ctx.effect(() => () => {
-    void ledger.flush();
+    settle("ledger flush", ledger.flush());
   });
   ctx.inject(["webServer"], (scope) => {
     const server = scope.get("webServer");
@@ -2620,7 +2707,7 @@ async function apply(ctx, config) {
       accounts: () => registry?.snapshot() ?? emptyAccountsPayload(settings.accounts.refreshMs),
       budgets: (now) => budgetState(store, settings.budgets, now),
       refreshAccounts: () => {
-        void registry?.refresh();
+        settle("account refresh", registry?.refresh());
       },
       refreshMs: settings.refreshMs,
       sessionNames
@@ -2635,10 +2722,10 @@ async function apply(ctx, config) {
       } catch {
         origin = void 0;
       }
-      void recordActivation({ route: "registered", origin, paths: Object.values(ROUTES) });
+      settle("activation receipt", recordActivation({ route: "registered", origin, paths: Object.values(ROUTES) }));
     } catch (error) {
       warn("web route registration failed:", describeError2(error));
-      void recordActivation({ route: "failed", error: describeError2(error) });
+      settle("activation receipt", recordActivation({ route: "failed", error: describeError2(error) }));
     }
   });
   ctx.inject(["workspaceRegistry", "sessionQuery"], (scope) => {
@@ -2647,7 +2734,7 @@ async function apply(ctx, config) {
         workspaceRegistry: scope.get("workspaceRegistry"),
         sessionQuery: scope.get("sessionQuery")
       });
-      void sessionNames.refresh(store.sessionIds());
+      settle("session names", sessionNames.refresh(store.sessionIds()));
     } catch (error) {
       warn("workspace/session-name services unavailable:", describeError2(error));
     }
@@ -2661,7 +2748,7 @@ async function apply(ctx, config) {
       log: (message) => warn(message)
     });
     if (typeof registry.loadCache === "function") {
-      void registry.loadCache();
+      settle("account cache", registry.loadCache());
     }
     scope.effect(() => registry?.start() ?? (() => {
     }));
@@ -2681,7 +2768,7 @@ async function apply(ctx, config) {
       });
       scope.effect(() => {
         const timer = setTimeout(() => {
-          void backfill?.run();
+          settle("backfill", backfill?.run());
         }, 1500);
         return () => clearTimeout(timer);
       });

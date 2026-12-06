@@ -37,15 +37,18 @@ On mount, the hook uses the exact range cache if present, otherwise the widest s
 
 ## Prefetch
 
-- Client activation prefetches today's summary and daily snapshot.
+- Nothing is fetched at client activation: the first request happens when the panel is opened.
 - When the panel opens, after a short delay, it preloads 7-day and 30-day summary/daily snapshots.
 - Prefetch is best-effort and deduplicated by a module-level guard.
 
 ## Polling
 
-- Summary refresh defaults to 15 seconds.
+- The poll interval is the Host `refreshMs` setting (default 15 seconds, minimum 3 seconds).
 - Polling only fetches the final requested range, not every stage.
-- Hidden documents skip the poll tick.
+- Polling is lazy: ticks while the document is hidden, or while the DSH window is unfocused, are skipped without a request.
+- Returning to the panel (visibility or focus) triggers one immediate refresh.
+- After a failed request the interval backs off exponentially (capped at 5 minutes) and resets on success, so a failing API is not hammered.
+- The Accounts tab re-reads the snapshot no faster than the Host's `accounts.refreshMs` (default 10 minutes, minimum 1 minute).
 
 ## Request-Path Budget
 

@@ -3,11 +3,17 @@
  *
  * The panel is opened repeatedly during a session. Keeping the last snapshot
  * for a range lets the first paint show real numbers while the fresh request
- * runs in the background, instead of a full-page loading state.
+ * runs in the background, instead of a full-page loading state. Polling is
+ * lazy: nothing is fetched until the panel is opened, requests pause while the
+ * page is hidden or unfocused, and a failing API backs off instead of being
+ * hammered.
  */
 
 const PREFIX = 'token-usage-statistic:cache:v3:'
 const TTL_MS = 30 * 60 * 1000
+
+/** Upper bound for the adaptive poll delay after consecutive failures. */
+const MAX_POLL_MS = 5 * 60 * 1000
 
 export const SUMMARY_URL = '/token-usage-statistic/api/summary'
 export const DAILY_URL = '/token-usage-statistic/api/daily'
@@ -52,26 +58,30 @@ export function writeCache<T>(key: string, data: T): void {
 }
 
 /**
- * Warm the today cache as soon as the client module activates.
- *
- * This runs before the sidebar panel is opened, so the first render usually
- * finds a fresh `summary:1` snapshot instead of starting from scratch.
+ * The adaptive delay before the next poll: the base interval on success,
+ * doubled per consecutive failure and capped so a failing API is retried less
+ * and less often instead of being hammered until it recovers.
  */
-export function prefetchToday(): void {
-  if (typeof fetch !== 'function') return
-  if (readCache('summary:1') !== null && readCache('daily:1') !== null) return
-  void (async () => {
-    try {
-      const [summary, daily] = await Promise.all([
-        fetch(`${SUMMARY_URL}?days=1&recent=20`, { cache: 'no-store' }),
-        fetch(`${DAILY_URL}?days=1`, { cache: 'no-store' }),
-      ])
-      if (summary.ok) writeCache('summary:1', await summary.json())
-      if (daily.ok) writeCache('daily:1', await daily.json())
-    } catch {
-      /* prefetch is best-effort */
-    }
-  })()
+export function pollDelay(baseMs: number, failures: number, maxMs = MAX_POLL_MS): number {
+  if (!Number.isFinite(baseMs) || baseMs <= 0) return 15000
+  const count = Number.isFinite(failures) ? Math.max(0, Math.floor(failures)) : 0
+  if (count === 0) return baseMs
+  // The cap never drops below the base: a slow poll (for example a 10 minute
+  // account refresh) still gets at least one doubling before it is capped.
+  const cap = Math.max(maxMs, baseMs * 2)
+  return Math.min(baseMs * 2 ** Math.min(count, 5), cap)
+}
+
+/**
+ * Whether the page should poll right now: it must be on screen. The DSH panel
+ * also requires focus, so switching away pauses requests until the user comes
+ * back (lazy refresh).
+ */
+export function isPageActive(requireFocus = true): boolean {
+  if (typeof document === 'undefined') return true
+  if (document.visibilityState === 'hidden') return false
+  if (requireFocus && typeof document.hasFocus === 'function' && !document.hasFocus()) return false
+  return true
 }
 
 const RANGE_PREFETCH = [7, 30] as const

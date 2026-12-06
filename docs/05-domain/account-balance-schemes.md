@@ -53,10 +53,13 @@ Explicit monitors override an auto-discovered account with the same id.
 
 ## Refresh
 
-- Default background refresh: 10 minutes.
-- Manual `refresh=1` triggers a refresh.
+- Background refresh is controlled by `accounts.enabled` (default `true`).
+- Default background refresh: 10 minutes (`accounts.refreshMs`, 1 minute to 24 hours).
+- A failed cycle doubles the next wait (exponential backoff, capped at 30 minutes); a clean cycle resets it, so a failing provider endpoint is not hammered.
+- Manual `refresh=1` triggers a refresh even while the background loop is disabled.
 - Last successful normalized result is cached in `accounts.json`.
 - A stale cache is served with `stale: true` until the next success.
+- The client re-reads the snapshot no faster than `refreshMs` and never forces a refresh from a timer.
 
 ## Security
 

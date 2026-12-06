@@ -40,7 +40,7 @@ Client sidebar row + panel
 | --- | --- |
 | `plugin.ts` | Slot registration and module identity |
 | `panel.ts` | Usage / Accounts / Export UI |
-| `cache.ts` | Snapshot cache, today prefetch, range preload |
+| `cache.ts` | Snapshot cache, lazy adaptive polling, range preload |
 | `i18n.ts` | EN/ZH dictionaries and locale binding |
 | `format.ts` | Number, money, time, session-id formatting |
 | `react.ts` | Bound React access and `h()` wrapper |

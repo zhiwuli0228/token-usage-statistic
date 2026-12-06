@@ -95,6 +95,7 @@ export function resolveConfig(input: unknown): ResolvedConfig {
     pricingRules: rules,
     pricedProviders: providers.length > 0 ? providers : [...DEFAULT_PRICED_PROVIDERS],
     accounts: {
+      enabled: accountsRaw.enabled === undefined ? true : accountsRaw.enabled !== false,
       refreshMs: Number.isFinite(accountRefresh) && accountRefresh >= 60000 ? Math.min(Math.floor(accountRefresh), 86400000) : 600000,
       timeoutMs: Number.isFinite(accountTimeout) && accountTimeout >= 1000 ? Math.min(Math.floor(accountTimeout), 60000) : 15000,
       monitors: readMonitors(accountsRaw.monitors),

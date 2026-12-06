@@ -175,7 +175,7 @@ export const PANEL_HTML: string = `<!doctype html>
     </table>
   </section>
 
-  <footer>数据每 15 秒自动刷新 · 仅本机回环可读</footer>
+  <footer>数据每 15 秒刷新 · 页面不可见时暂停 · 仅本机回环可读</footer>
 </main>
 <script>
 (function () {
@@ -183,8 +183,11 @@ export const PANEL_HTML: string = `<!doctype html>
 
   var SUMMARY_URL = '/token-usage-statistic/api/summary?days=7'
   var DAILY_URL = '/token-usage-statistic/api/daily?days=7'
-  var REFRESH_MS = 15000
+  var BASE_MS = 15000
+  var MAX_MS = 5 * 60 * 1000
   var busy = false
+  var failures = 0
+  var timer = null
 
   /** Escape one value before it reaches innerHTML. */
   function esc(value) {
@@ -347,15 +350,51 @@ export const PANEL_HTML: string = `<!doctype html>
       errors.push('按日数据加载失败：' + messageOf(error))
     }
 
-    if (errors.length > 0) showError(errors.join('；'))
+    if (errors.length > 0) {
+      failures += 1
+      showError(errors.join('；'))
+    } else {
+      failures = 0
+    }
     busy = false
     if (button) button.disabled = false
   }
 
+  /** The page is on screen; auto-refresh pauses while it is hidden. */
+  function visible() {
+    return typeof document.visibilityState !== 'string' || document.visibilityState !== 'hidden'
+  }
+
+  /** Next refresh delay: the base interval, doubled per consecutive failure. */
+  function pollDelay() {
+    if (failures === 0) return BASE_MS
+    var steps = Math.min(failures, 5)
+    return Math.min(BASE_MS * Math.pow(2, steps), MAX_MS)
+  }
+
+  function schedule() {
+    if (timer) window.clearTimeout(timer)
+    timer = window.setTimeout(function () {
+      timer = null
+      // Lazy refresh: while the page is hidden no request is made; the timer
+      // simply checks again later instead of hammering a failing API.
+      if (!visible()) { schedule(); return }
+      refresh().then(schedule, schedule)
+    }, pollDelay())
+  }
+
+  function wake() {
+    if (!visible()) return
+    if (timer) { window.clearTimeout(timer); timer = null }
+    refresh().then(schedule, schedule)
+  }
+
+  document.addEventListener('visibilitychange', wake)
+  window.addEventListener('focus', wake)
+
   var button = document.getElementById('refresh')
-  if (button) button.addEventListener('click', refresh)
-  void refresh()
-  window.setInterval(refresh, REFRESH_MS)
+  if (button) button.addEventListener('click', function () { refresh().then(schedule, schedule) })
+  void refresh().then(schedule, schedule)
 })()
 </script>
 </body>
