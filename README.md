@@ -148,7 +148,7 @@ GitHub 源码、本地目录 / tarball、离线安装、手动 patch、卸载 �
           monthly: 50
 ```
 
-完整字段（`dataFile`、`sessionLimit`、`backfill`、`modelAliases`、`pricing`、`accounts.monitors`）见 [配置参考](#配置参考)。
+完整字段（`dataFile`、`sessionLimit`、`backfill`、`modelAliases`、`pricing`、`accounts.sources`、`accounts.providers`、`accounts.monitors`）见 [配置参考](#配置参考)。
 
 ## 账户与额度
 
@@ -161,6 +161,7 @@ GitHub 源码、本地目录 / tarball、离线安装、手动 patch、卸载 �
 `accounts.monitors` 可以补上任意私有监控端点：`baseURL` 必须是完整 URL，数值用 JSON Pointer 选取；`mode: subscription` 时用 `windows` 指针选取额度数组。
 
 - 刷新在后台进行（默认 10 分钟，可用 `accounts.enabled: false` 关闭），失败时下次等待翻倍（上限 30 分钟）而不是持续重试；面板「刷新账户」会立即触发一次。
+- **按来源开关**：`accounts.sources`（DSH Desktop 账户 / 官方 DeepSeek API / llm-pi-ai 提供商 / 自定义 monitor 四个分类，默认全开）与 `accounts.providers`（按提供商 id，缺省即查询）决定哪些余额接口参与统计。被关闭的来源不再查询、也不显示在面板中；这些开关也能在 DSH 设置界面的插件配置里可视化切换。
 - 最近一次结果写入 `accounts.json`，重启后先显示旧值并标记 stale，直到刷新成功。
 - 凭据只经 `ctx.credentials` 在 Host 内解析，响应与导出都不含密钥、请求头或上游原始 JSON。
 
@@ -385,13 +386,21 @@ dsh plugin --profile web remove token-usage-statistic
           providers: [deepseek, deepseek-account, deepseek-official]  # 视为官方路由、可计价
           rules: []                             # 追加自定义价格规则
         accounts:
-          enabled: true                         # 是否后台刷新账户，默认 true；false 时仅手动「刷新账户」触发
+          enabled: true                         # 总开关：false 时后台不查询任何余额（手动「刷新账户」仍可用）
           refreshMs: 600000                     # 账户刷新，最小 60000，默认 600000；失败指数退避（上限 30 分钟）
           timeoutMs: 15000                      # 单次账户请求超时
+          sources:                              # 按来源开关，默认全部 true；也可在 DSH 设置界面切换
+            desktopAccount: true                # DSH Desktop 已登录账户
+            officialApi: true                   # 官方 DeepSeek API Key
+            providers: true                     # llm-pi-ai 发现的所有提供商
+            monitors: true                      # 下方 monitors 里的自定义接口
+          providers:                            # 按提供商开关（id → 是否查询；缺省=查询）
+            moonshot: false                     # 例如关闭 Moonshot 的余额查询
           monitors:                             # 显式账户 monitor（可覆盖自动发现）
             - id: coding-plan
               displayName: Coding Plan
               mode: subscription                # balance | subscription
+              enabled: true                     # 单独关闭某个 monitor（默认 true）
               baseURL: https://billing.example.com/usage
               credentialRef: MY_PLAN_API_KEY    # 由 credentials 服务解析
               subscription:

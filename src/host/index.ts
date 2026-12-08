@@ -15,6 +15,8 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
+import Schema from '@deepseek-ai/schemastery'
+
 import { IDLE_BACKFILL, ROUTES, createHttpHandler } from './api.js'
 import { AccountRegistry, emptyAccountsPayload } from './accounts/registry.js'
 import { budgetState } from './budgets.js'
@@ -30,6 +32,48 @@ import type { EventLike } from './usage.js'
 
 /** This bundle's package name, also the patch row id. */
 export const PACKAGE = 'token-usage-statistic'
+
+/** Balance-query switches per source; every source participates by default. */
+const accountSourcesSchema = Schema.object({
+  desktopAccount: Schema.boolean().description('DSH Desktop 已登录账户的余额查询').default(true),
+  officialApi: Schema.boolean().description('官方 DeepSeek API Key 的余额查询').default(true),
+  providers: Schema.boolean().description('llm-pi-ai 发现的全部提供商余额查询').default(true),
+  monitors: Schema.boolean().description('自定义查询接口（monitors）的余额查询').default(true),
+})
+
+/**
+ * The plugin configuration schema.
+ *
+ * Declaring `Config` lets the DSH settings UI render these fields and the
+ * loader validate the row config at activation. Every field is optional and has
+ * a default. The two balance-query switches live under `accounts.sources`
+ * (per source class) and `accounts.providers` (per provider id).
+ */
+export const Config = Schema.object({
+  dataFile: Schema.string().description('账本路径；留空使用 $DSH_HOME/token-usage-statistic/usage.jsonl').default(''),
+  refreshMs: Schema.number().min(3000).description('面板数据刷新间隔（毫秒）').default(15000),
+  sessionLimit: Schema.number().min(1).max(100).description('会话列表条数上限').default(12),
+  recentLimit: Schema.number().min(0).max(5000).description('最近会话条数上限').default(200),
+  backfill: Schema.boolean().description('启动后后台回填历史用量').default(true),
+  modelAliases: Schema.dict(Schema.string()).description('模型别名映射').default({}),
+  pricing: Schema.object({
+    rules: Schema.array(Schema.any()).description('定价规则').default([]),
+    providers: Schema.array(Schema.string()).description('参与计价的提供商 id').default([]),
+  }).default({}),
+  accounts: Schema.object({
+    enabled: Schema.boolean().description('总开关：关闭后后台不查询任何余额（手动刷新仍可用）').default(true),
+    refreshMs: Schema.number().min(60000).max(86400000).description('余额查询间隔（毫秒，默认 10 分钟）').default(600000),
+    timeoutMs: Schema.number().min(1000).max(60000).description('单次余额查询超时（毫秒）').default(15000),
+    sources: accountSourcesSchema.default({}),
+    providers: Schema.dict(Schema.boolean())
+      .description('按提供商开关：id → 是否查询（缺省=查询），例如 { "moonshot": false }')
+      .default({}),
+    monitors: Schema.array(Schema.dict(Schema.any()))
+      .description('自定义查询接口列表（推荐在配置文件中编辑）')
+      .default([]),
+  }).default({}),
+  budgets: Schema.dict(Schema.any()).description('预算配置（daily/monthly 限额与阈值）').default({}),
+}).default({})
 
 /** The minimal Host context this plugin uses. */
 interface HostContext {

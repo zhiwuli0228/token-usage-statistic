@@ -39,6 +39,28 @@ export interface AccountMonitorConfig {
   balance?: GenericBalanceMapping
   subscription?: GenericSubscriptionMapping
   timeoutMs?: number
+  /** When false the monitor is never queried and hidden from the snapshot. */
+  enabled?: boolean
+}
+
+/** Per-source switches; every source is tracked unless explicitly disabled. */
+export interface AccountSourcesConfig {
+  /** DSH Desktop signed-in account (`deepseek-account`). */
+  desktopAccount: boolean
+  /** Official DeepSeek API key route (`deepseek-api`). */
+  officialApi: boolean
+  /** Every provider profile discovered through `llm-pi-ai`. */
+  providers: boolean
+  /** Explicitly configured monitors. */
+  monitors: boolean
+}
+
+/** Default: every source participates. */
+export const DEFAULT_ACCOUNT_SOURCES: AccountSourcesConfig = {
+  desktopAccount: true,
+  officialApi: true,
+  providers: true,
+  monitors: true,
 }
 
 /** Resolved account settings. */
@@ -48,6 +70,10 @@ export interface AccountsConfig {
   refreshMs: number
   timeoutMs: number
   monitors: AccountMonitorConfig[]
+  /** Per-source switches; every source is tracked unless explicitly disabled. */
+  sources: AccountSourcesConfig
+  /** Per-provider switch: provider id → false disables it; absent means enabled. */
+  providers: Record<string, boolean>
 }
 
 interface AccountDefinition {
@@ -171,6 +197,8 @@ export class AccountRegistry {
   private timer: ReturnType<typeof setTimeout> | undefined
   /** Consecutive refresh cycles that ended with at least one account error. */
   private failures = 0
+  /** Ids whose source switch is off; never queried and excluded from the snapshot. */
+  private disabledIds = new Set<string>()
 
   constructor(options: AccountRegistryOptions) {
     this.options = options
@@ -179,6 +207,23 @@ export class AccountRegistry {
       ...options.config,
       enabled: options.config.enabled !== false,
       refreshMs: clampRefresh(options.config.refreshMs, 600_000),
+      sources: { ...DEFAULT_ACCOUNT_SOURCES, ...options.config.sources },
+      providers: options.config.providers ?? {},
+    }
+    this.seedDisabledIds()
+  }
+
+  /** Static disabled ids: class switches, per-monitor switches, provider dict. */
+  private seedDisabledIds(): void {
+    this.disabledIds = new Set()
+    const sources = this.options.config.sources
+    if (!sources.desktopAccount) this.disabledIds.add('deepseek-account')
+    if (!sources.officialApi) this.disabledIds.add('deepseek-api')
+    for (const monitor of this.options.config.monitors) {
+      if (monitor.enabled === false || !sources.monitors) this.disabledIds.add(monitor.id)
+    }
+    for (const [id, enabled] of Object.entries(this.options.config.providers)) {
+      if (!enabled) this.disabledIds.add(id)
     }
   }
 
@@ -206,8 +251,12 @@ export class AccountRegistry {
   /** The wire snapshot. */
   snapshot(): AccountsPayload {
     const order = this.definitions.length > 0 ? this.definitions.map((entry) => entry.id) : [...this.views.keys()]
-    const accounts = order.map((id) => this.views.get(id)).filter((entry): entry is AccountView => entry !== undefined)
-    for (const view of this.views.values()) if (!order.includes(view.id)) accounts.push(view)
+    const accounts = order
+      .map((id) => this.views.get(id))
+      .filter((entry): entry is AccountView => entry !== undefined && !this.disabledIds.has(entry.id))
+    for (const view of this.views.values()) {
+      if (!order.includes(view.id) && !this.disabledIds.has(view.id)) accounts.push(view)
+    }
     return {
       schemaVersion: 1,
       generatedAt: this.now(),
@@ -284,17 +333,28 @@ export class AccountRegistry {
 
   private async discover(): Promise<AccountDefinition[]> {
     const definitions: AccountDefinition[] = []
+    this.seedDisabledIds()
     const explicit = new Map(this.options.config.monitors.map((monitor) => [monitor.id, monitor]))
+    const sources = this.options.config.sources
+    /** A provider participates unless its id is explicitly switched off. */
+    const providerEnabled = (id: string): boolean => {
+      const value = this.options.config.providers[id]
+      return value === undefined ? true : value
+    }
 
     // DSH Desktop account (host-owned). Always listed: signed out is a
     // meaningful state the panel should explain rather than hide.
     if (this.options.services.get('deepseekAccount') !== undefined) {
-      definitions.push({
-        id: 'deepseek-account',
-        displayName: 'DeepSeek Account',
-        mode: 'balance',
-        adapter: 'host',
-      })
+      if (sources.desktopAccount) {
+        definitions.push({
+          id: 'deepseek-account',
+          displayName: 'DeepSeek Account',
+          mode: 'balance',
+          adapter: 'host',
+        })
+      } else {
+        this.disabledIds.add('deepseek-account')
+      }
     }
 
     const settings = this.options.services.get('settings') as
@@ -315,6 +375,10 @@ export class AccountRegistry {
       if (providers !== null && typeof providers === 'object' && !Array.isArray(providers)) {
         for (const [id, raw] of Object.entries(providers as Record<string, unknown>)) {
           if (raw === null || typeof raw !== 'object') continue
+          if (!sources.providers || !providerEnabled(id)) {
+            this.disabledIds.add(id)
+            continue
+          }
           const profile = raw as Record<string, unknown>
           const baseURL = stringOrNull(profile.baseURL) ?? undefined
           const credentialRef = stringOrNull(profile.apiKeyEnv) ?? undefined
@@ -338,20 +402,28 @@ export class AccountRegistry {
 
       const deepseek = descriptors.find((entry) => String(entry.ns).endsWith('llm-deepseek'))
       if (deepseek !== undefined) {
-        const value = deepseek.value !== null && typeof deepseek.value === 'object' ? (deepseek.value as Record<string, unknown>) : {}
-        definitions.push({
-          id: 'deepseek-api',
-          displayName: 'DeepSeek API',
-          mode: 'balance',
-          adapter: 'http',
-          baseURL: stringOrNull(value.baseURL) ?? 'https://api.deepseek.com',
-          credentialRef: stringOrNull(value.apiKeyEnv) ?? 'DEEPSEEK_API_KEY',
-          scheme: 'deepseek',
-        })
+        if (sources.officialApi) {
+          const value = deepseek.value !== null && typeof deepseek.value === 'object' ? (deepseek.value as Record<string, unknown>) : {}
+          definitions.push({
+            id: 'deepseek-api',
+            displayName: 'DeepSeek API',
+            mode: 'balance',
+            adapter: 'http',
+            baseURL: stringOrNull(value.baseURL) ?? 'https://api.deepseek.com',
+            credentialRef: stringOrNull(value.apiKeyEnv) ?? 'DEEPSEEK_API_KEY',
+            scheme: 'deepseek',
+          })
+        } else {
+          this.disabledIds.add('deepseek-api')
+        }
       }
     }
 
     for (const monitor of explicit.values()) {
+      if (monitor.enabled === false || !sources.monitors) {
+        this.disabledIds.add(monitor.id)
+        continue
+      }
       const index = definitions.findIndex((entry) => entry.id === monitor.id)
       const definition: AccountDefinition = {
         id: monitor.id,
@@ -536,6 +608,7 @@ export function readMonitors(value: unknown): AccountMonitorConfig[] {
       ...(record.scheme === 'deepseek' || record.scheme === 'moonshot' || record.scheme === 'zai' || record.scheme === 'openrouter' || record.scheme === 'orcarouter'
         ? { scheme: record.scheme }
         : {}),
+      ...(record.enabled === undefined ? {} : { enabled: record.enabled !== false }),
       ...(record.headers !== null && typeof record.headers === 'object' ? { headers: record.headers as Record<string, string> } : {}),
       ...(record.balance !== null && typeof record.balance === 'object' ? { balance: record.balance as GenericBalanceMapping } : {}),
       ...(record.subscription !== null && typeof record.subscription === 'object' ? { subscription: record.subscription as GenericSubscriptionMapping } : {}),

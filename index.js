@@ -2,6 +2,872 @@
 import { mkdir as mkdir3, writeFile as writeFile2 } from "node:fs/promises";
 import path4 from "node:path";
 
+// node_modules/.pnpm/@deepseek-ai+cosmokit@1.9.0/node_modules/@deepseek-ai/cosmokit/lib/index.js
+function isNullable(value) {
+  return value === null || value === void 0;
+}
+function isPlainObject(data) {
+  return data && typeof data === "object" && !Array.isArray(data);
+}
+function filterKeys(object, filter) {
+  return Object.fromEntries(Object.entries(object).filter(([key, value]) => filter(key, value)));
+}
+function mapValues(object, transform) {
+  return Object.fromEntries(Object.entries(object).map(([key, value]) => [key, transform(value, key)]));
+}
+function pick(source, keys, forced) {
+  if (!keys) return { ...source };
+  const result = {};
+  for (const key of keys) if (forced || source[key] !== void 0) result[key] = source[key];
+  return result;
+}
+var write = /* @__PURE__ */ Symbol.for("cosmokit.volatile.write");
+function snapshot(value, ancestors = /* @__PURE__ */ new Set()) {
+  if (typeof value === "function") throw new TypeError("volatile config cannot contain functions");
+  if (value === null || typeof value !== "object") return value;
+  if (ancestors.has(value)) throw new TypeError("volatile config cannot contain cycles");
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) return Object.freeze(value.map((item) => snapshot(item, ancestors)));
+    if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) throw new TypeError("volatile config objects must be plain objects or arrays");
+    return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, snapshot(item, ancestors)])));
+  } finally {
+    ancestors.delete(value);
+  }
+}
+function createVolatile(value) {
+  let current = snapshot(value);
+  return Object.freeze({
+    get: () => current,
+    [write]: (value2) => {
+      current = value2;
+    }
+  });
+}
+function isVolatile(value) {
+  return typeof value === "object" && value !== null && write in value;
+}
+function is(type, value) {
+  if (arguments.length === 1) return (value2) => is(type, value2);
+  return type in globalThis && value instanceof globalThis[type] || Object.prototype.toString.call(value).slice(8, -1) === type;
+}
+function isArrayBufferLike(value) {
+  return is("ArrayBuffer", value) || is("SharedArrayBuffer", value);
+}
+function isArrayBufferSource(value) {
+  return isArrayBufferLike(value) || ArrayBuffer.isView(value);
+}
+var Binary;
+(function(Binary2) {
+  Binary2.is = isArrayBufferLike;
+  Binary2.isSource = isArrayBufferSource;
+  function fromSource(source) {
+    if (ArrayBuffer.isView(source)) return source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength);
+    else return source;
+  }
+  Binary2.fromSource = fromSource;
+  function toBase64(source) {
+    source = fromSource(source);
+    if (typeof Buffer !== "undefined") return Buffer.from(source).toString("base64");
+    let binary = "";
+    const bytes = new Uint8Array(source);
+    for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary);
+  }
+  Binary2.toBase64 = toBase64;
+  function fromBase64(source) {
+    if (typeof Buffer !== "undefined") return fromSource(Buffer.from(source, "base64"));
+    return Uint8Array.from(atob(source), (c) => c.charCodeAt(0));
+  }
+  Binary2.fromBase64 = fromBase64;
+  function toHex(source) {
+    source = fromSource(source);
+    if (typeof Buffer !== "undefined") return Buffer.from(source).toString("hex");
+    return Array.from(new Uint8Array(source), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  Binary2.toHex = toHex;
+  function fromHex(source) {
+    if (typeof Buffer !== "undefined") return fromSource(Buffer.from(source, "hex"));
+    const hex = source.length % 2 === 0 ? source : source.slice(0, source.length - 1);
+    const buffer = [];
+    for (let i = 0; i < hex.length; i += 2) buffer.push(parseInt(`${hex[i]}${hex[i + 1]}`, 16));
+    return Uint8Array.from(buffer).buffer;
+  }
+  Binary2.fromHex = fromHex;
+})(Binary || (Binary = {}));
+var base64ToArrayBuffer = Binary.fromBase64;
+var arrayBufferToBase64 = Binary.toBase64;
+var hexToArrayBuffer = Binary.fromHex;
+var arrayBufferToHex = Binary.toHex;
+function clone(source, refs = /* @__PURE__ */ new Map()) {
+  if (!source || typeof source !== "object") return source;
+  if (is("Date", source)) return new Date(source.valueOf());
+  if (is("RegExp", source)) return new RegExp(source.source, source.flags);
+  if (isArrayBufferLike(source)) return source.slice(0);
+  if (ArrayBuffer.isView(source)) return source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength);
+  const cached = refs.get(source);
+  if (cached) return cached;
+  if (Array.isArray(source)) {
+    const result2 = [];
+    refs.set(source, result2);
+    source.forEach((value, index) => {
+      result2[index] = Reflect.apply(clone, null, [value, refs]);
+    });
+    return result2;
+  }
+  const result = Object.create(Object.getPrototypeOf(source));
+  refs.set(source, result);
+  for (const key of Reflect.ownKeys(source)) {
+    const descriptor = { ...Reflect.getOwnPropertyDescriptor(source, key) };
+    if ("value" in descriptor) descriptor.value = Reflect.apply(clone, null, [descriptor.value, refs]);
+    Reflect.defineProperty(result, key, descriptor);
+  }
+  return result;
+}
+function deepEqual(a, b, strict) {
+  const ancestors = /* @__PURE__ */ new Set();
+  function compare(a2, b2) {
+    if (a2 === b2) return true;
+    if (isVolatile(a2) || isVolatile(b2)) return isVolatile(a2) && isVolatile(b2);
+    if (!strict && isNullable(a2) && isNullable(b2)) return true;
+    if (typeof a2 !== typeof b2 || typeof a2 !== "object" || !a2 || !b2) return false;
+    if (ancestors.has(a2)) return false;
+    function check(test, then) {
+      return test(a2) ? test(b2) ? then(a2, b2) : false : test(b2) ? false : void 0;
+    }
+    ancestors.add(a2);
+    try {
+      return check(Array.isArray, (a3, b3) => {
+        if (a3.length !== b3.length) return false;
+        for (let index = 0; index < a3.length; index++) if (!compare(a3[index], b3[index])) return false;
+        return true;
+      }) ?? check(is("Date"), (a3, b3) => a3.valueOf() === b3.valueOf()) ?? check(is("URL"), (a3, b3) => a3.href === b3.href) ?? check(is("RegExp"), (a3, b3) => a3.source === b3.source && a3.flags === b3.flags) ?? check(isArrayBufferLike, (a3, b3) => {
+        if (a3.byteLength !== b3.byteLength) return false;
+        const viewA = new Uint8Array(a3);
+        const viewB = new Uint8Array(b3);
+        for (let i = 0; i < viewA.length; i++) if (viewA[i] !== viewB[i]) return false;
+        return true;
+      }) ?? ((!strict || [a2, b2].every((value) => Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) && Object.keys({
+        ...a2,
+        ...b2
+      }).every((key) => compare(a2[key], b2[key])));
+    } finally {
+      ancestors.delete(a2);
+    }
+  }
+  return compare(a, b);
+}
+var Time;
+(function(Time2) {
+  Time2.millisecond = 1;
+  Time2.second = 1e3;
+  Time2.minute = Time2.second * 60;
+  Time2.hour = Time2.minute * 60;
+  Time2.day = Time2.hour * 24;
+  Time2.week = Time2.day * 7;
+  let timezoneOffset = (/* @__PURE__ */ new Date()).getTimezoneOffset();
+  function setTimezoneOffset(offset) {
+    timezoneOffset = offset;
+  }
+  Time2.setTimezoneOffset = setTimezoneOffset;
+  function getTimezoneOffset() {
+    return timezoneOffset;
+  }
+  Time2.getTimezoneOffset = getTimezoneOffset;
+  function getDateNumber(date2 = /* @__PURE__ */ new Date(), offset) {
+    if (typeof date2 === "number") date2 = new Date(date2);
+    if (offset === void 0) offset = timezoneOffset;
+    return Math.floor((date2.valueOf() / Time2.minute - offset) / 1440);
+  }
+  Time2.getDateNumber = getDateNumber;
+  function fromDateNumber(value, offset) {
+    const date2 = new Date(value * Time2.day);
+    if (offset === void 0) offset = timezoneOffset;
+    return new Date(+date2 + offset * Time2.minute);
+  }
+  Time2.fromDateNumber = fromDateNumber;
+  const numeric2 = /\d+(?:\.\d+)?/.source;
+  const timeRegExp = new RegExp(`^${[
+    "w(?:eek(?:s)?)?",
+    "d(?:ay(?:s)?)?",
+    "h(?:our(?:s)?)?",
+    "m(?:in(?:ute)?(?:s)?)?",
+    "s(?:ec(?:ond)?(?:s)?)?"
+  ].map((unit) => `(${numeric2}${unit})?`).join("")}$`);
+  function parseTime(source) {
+    const capture = timeRegExp.exec(source);
+    if (!capture) return 0;
+    return (parseFloat(capture[1]) * Time2.week || 0) + (parseFloat(capture[2]) * Time2.day || 0) + (parseFloat(capture[3]) * Time2.hour || 0) + (parseFloat(capture[4]) * Time2.minute || 0) + (parseFloat(capture[5]) * Time2.second || 0);
+  }
+  Time2.parseTime = parseTime;
+  function parseDate(date2) {
+    const parsed = parseTime(date2);
+    if (parsed) date2 = Date.now() + parsed;
+    else if (/^\d{1,2}(:\d{1,2}){1,2}$/.test(date2)) date2 = `${(/* @__PURE__ */ new Date()).toLocaleDateString()}-${date2}`;
+    else if (/^\d{1,2}-\d{1,2}-\d{1,2}(:\d{1,2}){1,2}$/.test(date2)) date2 = `${(/* @__PURE__ */ new Date()).getFullYear()}-${date2}`;
+    return date2 ? new Date(date2) : /* @__PURE__ */ new Date();
+  }
+  Time2.parseDate = parseDate;
+  function format(ms) {
+    const abs = Math.abs(ms);
+    if (abs >= Time2.day - Time2.hour / 2) return Math.round(ms / Time2.day) + "d";
+    else if (abs >= Time2.hour - Time2.minute / 2) return Math.round(ms / Time2.hour) + "h";
+    else if (abs >= Time2.minute - Time2.second / 2) return Math.round(ms / Time2.minute) + "m";
+    else if (abs >= Time2.second) return Math.round(ms / Time2.second) + "s";
+    return ms + "ms";
+  }
+  Time2.format = format;
+  function toDigits(source, length = 2) {
+    return source.toString().padStart(length, "0");
+  }
+  Time2.toDigits = toDigits;
+  function template(template2, time = /* @__PURE__ */ new Date()) {
+    return template2.replace("yyyy", time.getFullYear().toString()).replace("yy", time.getFullYear().toString().slice(2)).replace("MM", toDigits(time.getMonth() + 1)).replace("dd", toDigits(time.getDate())).replace("hh", toDigits(time.getHours())).replace("mm", toDigits(time.getMinutes())).replace("ss", toDigits(time.getSeconds())).replace("SSS", toDigits(time.getMilliseconds(), 3));
+  }
+  Time2.template = template;
+})(Time || (Time = {}));
+
+// node_modules/.pnpm/@deepseek-ai+schemastery@3.19.0/node_modules/@deepseek-ai/schemastery/lib/index.mjs
+var kSchema = /* @__PURE__ */ Symbol.for("schemastery");
+var kValidationError = /* @__PURE__ */ Symbol.for("ValidationError");
+globalThis.__schemastery_index__ ??= 0;
+globalThis.__schemastery_refs__ = void 0;
+var ValidationError = class extends TypeError {
+  options;
+  name = "ValidationError";
+  constructor(message, options) {
+    let prefix = "$";
+    for (const segment of options.path || []) if (typeof segment === "string") prefix += "." + segment;
+    else if (typeof segment === "number") prefix += "[" + segment + "]";
+    else if (typeof segment === "symbol") prefix += `[Symbol(${segment.toString()})]`;
+    if (prefix.startsWith(".")) prefix = prefix.slice(1);
+    super((prefix === "$" ? "" : `${prefix} `) + message);
+    this.options = options;
+  }
+  static is(error) {
+    return !!error?.[kValidationError];
+  }
+};
+Object.defineProperty(ValidationError.prototype, kValidationError, { value: true });
+var Schema = function(options) {
+  const schema = function(data, options2 = {}) {
+    return Schema.resolve(data, schema, options2)[0];
+  };
+  if (options.refs) {
+    const refs = mapValues(options.refs, (options2) => new Schema(options2));
+    const getRef = (uid) => refs[uid];
+    for (const key in refs) {
+      const options2 = refs[key];
+      options2.sKey = getRef(options2.sKey);
+      options2.inner = getRef(options2.inner);
+      options2.list = options2.list && options2.list.map(getRef);
+      options2.dict = options2.dict && mapValues(options2.dict, getRef);
+    }
+    return refs[options.uid];
+  }
+  Object.assign(schema, options);
+  if (typeof schema.callback === "string") try {
+    schema.callback = new Function("return " + schema.callback)();
+  } catch {
+  }
+  Object.defineProperty(schema, "uid", { value: globalThis.__schemastery_index__++ });
+  Object.setPrototypeOf(schema, Schema.prototype);
+  schema.meta ||= {};
+  schema.toString = schema.toString.bind(schema);
+  return schema;
+};
+Schema.prototype = Object.create(Function.prototype);
+Schema.prototype[kSchema] = true;
+Object.defineProperty(Schema.prototype, "~standard", { get() {
+  return {
+    version: 1,
+    vendor: "schemastery",
+    validate: (value) => {
+      try {
+        return { value: Schema.resolve(value, this, {})[0] };
+      } catch (error) {
+        if (ValidationError.is(error)) return { issues: [{
+          message: error.message,
+          path: error.options.path
+        }] };
+        throw error;
+      }
+    }
+  };
+} });
+Schema.ValidationError = ValidationError;
+Schema.prototype.toJSON = function toJSON() {
+  if (globalThis.__schemastery_refs__) {
+    globalThis.__schemastery_refs__[this.uid] ??= JSON.parse(JSON.stringify({ ...this }));
+    return this.uid;
+  }
+  globalThis.__schemastery_refs__ = { [this.uid]: { ...this } };
+  globalThis.__schemastery_refs__[this.uid] = JSON.parse(JSON.stringify({ ...this }));
+  const result = {
+    uid: this.uid,
+    refs: globalThis.__schemastery_refs__
+  };
+  globalThis.__schemastery_refs__ = void 0;
+  return result;
+};
+Schema.prototype.set = function set(key, value) {
+  this.dict[key] = value;
+  return this;
+};
+Schema.prototype.push = function push(value) {
+  this.list.push(value);
+  return this;
+};
+function mergeDesc(original, messages) {
+  const result = typeof original === "string" ? { "": original } : { ...original };
+  for (const locale in messages) {
+    const value = messages[locale];
+    if (value?.$description || value?.$desc) result[locale] = value.$description || value.$desc;
+    else if (typeof value === "string") result[locale] = value;
+  }
+  return result;
+}
+function getInner(value) {
+  return value?.$value ?? value?.$inner;
+}
+function extractKeys(data) {
+  return filterKeys(data ?? {}, (key) => !key.startsWith("$"));
+}
+Schema.prototype.i18n = function i18n(messages) {
+  const schema = Schema(this);
+  const desc = mergeDesc(schema.meta.description, messages);
+  if (Object.keys(desc).length) schema.meta.description = desc;
+  if (schema.dict) schema.dict = mapValues(schema.dict, (inner, key) => {
+    return inner.i18n(mapValues(messages, (data) => getInner(data)?.[key] ?? data?.[key]));
+  });
+  if (schema.list) schema.list = schema.list.map((inner, index) => {
+    return inner.i18n(mapValues(messages, (data = {}) => {
+      if (Array.isArray(getInner(data))) return getInner(data)[index];
+      if (Array.isArray(data)) return data[index];
+      return extractKeys(data);
+    }));
+  });
+  if (schema.inner) schema.inner = schema.inner.i18n(mapValues(messages, (data) => {
+    if (getInner(data)) return getInner(data);
+    return extractKeys(data);
+  }));
+  if (schema.sKey) schema.sKey = schema.sKey.i18n(mapValues(messages, (data) => data?.$key));
+  return schema;
+};
+Schema.prototype.extra = function extra(key, value) {
+  const schema = Schema(this);
+  schema.meta = {
+    ...schema.meta,
+    [key]: value
+  };
+  return schema;
+};
+for (const key of [
+  "required",
+  "disabled",
+  "collapse",
+  "hidden",
+  "loose"
+]) Object.assign(Schema.prototype, { [key](value = true) {
+  const schema = Schema(this);
+  schema.meta = {
+    ...schema.meta,
+    [key]: value
+  };
+  return schema;
+} });
+Schema.prototype.deprecated = function deprecated() {
+  const schema = Schema(this);
+  schema.meta.badges ||= [];
+  schema.meta.badges.push({
+    text: "deprecated",
+    type: "danger"
+  });
+  return schema;
+};
+Schema.prototype.experimental = function experimental() {
+  const schema = Schema(this);
+  schema.meta.badges ||= [];
+  schema.meta.badges.push({
+    text: "experimental",
+    type: "warning"
+  });
+  return schema;
+};
+Schema.prototype.pattern = function pattern(regexp) {
+  const schema = Schema(this);
+  const pattern2 = pick(regexp, ["source", "flags"]);
+  schema.meta = {
+    ...schema.meta,
+    pattern: pattern2
+  };
+  return schema;
+};
+Schema.prototype.simplify = function simplify(value) {
+  if (isVolatile(value)) value = value.get();
+  if (deepEqual(value, this.meta.default, this.type === "dict")) return null;
+  if (isNullable(value)) return value;
+  if (this.type === "object" || this.type === "dict") {
+    const result = {};
+    for (const key in value) {
+      const item = (this.type === "object" ? this.dict[key] : this.inner)?.simplify(value[key]);
+      if (this.type === "dict" || !isNullable(item)) result[key] = item;
+    }
+    if (deepEqual(result, this.meta.default, this.type === "dict")) return null;
+    return result;
+  } else if (this.type === "array" || this.type === "tuple") {
+    const result = [];
+    value.forEach((value2, index) => {
+      const schema = this.type === "array" ? this.inner : this.list[index];
+      const item = schema ? schema.simplify(value2) : value2;
+      result.push(item);
+    });
+    return result;
+  } else if (this.type === "intersect") {
+    const result = {};
+    for (const item of this.list) Object.assign(result, item.simplify(value));
+    return result;
+  } else if (this.type === "union") for (const schema of this.list) try {
+    Schema.resolve(value, schema, {});
+    return schema.simplify(value);
+  } catch {
+  }
+  return value;
+};
+Schema.prototype.toString = function toString(inline) {
+  return formatters[this.type]?.(this, inline) ?? `Schema<${this.type}>`;
+};
+Schema.prototype.role = function role(role, extra2) {
+  const schema = Schema(this);
+  schema.meta = {
+    ...schema.meta,
+    role,
+    extra: extra2
+  };
+  return schema;
+};
+for (const key of [
+  "default",
+  "link",
+  "comment",
+  "description",
+  "max",
+  "min",
+  "step"
+]) Object.assign(Schema.prototype, { [key](value) {
+  const schema = Schema(this);
+  schema.meta = {
+    ...schema.meta,
+    [key]: value
+  };
+  return schema;
+} });
+Schema.prototype.volatile = function volatile() {
+  if (this.meta.volatile) throw new TypeError("volatile schema is already wrapped");
+  return this.extra("volatile", true);
+};
+var resolvers = {};
+var checkedVolatile = /* @__PURE__ */ Symbol("checked-volatile-schema");
+function validateVolatileSchema(schema, path5 = [], blocked = false, seen = /* @__PURE__ */ new Map()) {
+  const states = seen.get(schema) ?? /* @__PURE__ */ new Set();
+  if (states.has(blocked)) return;
+  states.add(blocked);
+  seen.set(schema, states);
+  if (schema.meta?.volatile && blocked) throw new ValidationError("volatile fields require a fixed object path without an enclosing volatile field", { path: path5 });
+  const nested = blocked || !!schema.meta?.volatile;
+  if (schema.dict) for (const [key, child] of Object.entries(schema.dict)) validateVolatileSchema(child, [...path5, key], nested, seen);
+  if (schema.sKey) validateVolatileSchema(schema.sKey, [...path5, "<key>"], true, seen);
+  if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path5, "*"], true, seen);
+  if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path5, String(index)], true, seen);
+}
+Schema.extend = function extend(type, resolve2) {
+  resolvers[type] = resolve2;
+};
+Schema.resolve = function resolve(data, schema, options = {}, strict = false) {
+  if (!schema) return [data];
+  if (!options[checkedVolatile]) {
+    validateVolatileSchema(schema, options.path);
+    options = {
+      ...options,
+      [checkedVolatile]: true
+    };
+  }
+  if (schema.meta?.volatile) {
+    const inner = Schema(schema);
+    inner.meta = {
+      ...schema.meta,
+      volatile: false
+    };
+    const [value, adapted] = Schema.resolve(data, inner, options, strict);
+    try {
+      return [createVolatile(value), adapted];
+    } catch (error) {
+      throw new ValidationError(error instanceof Error ? error.message : String(error), options);
+    }
+  }
+  if (options.ignore?.(data, schema)) return [data];
+  if (isNullable(data) && schema.type !== "lazy") {
+    if (schema.meta.required) throw new ValidationError(`missing required value`, options);
+    let current = schema;
+    let fallback = schema.meta.default;
+    while (current?.type === "intersect" && isNullable(fallback)) {
+      current = current.list[0];
+      fallback = current?.meta.default;
+    }
+    if (isNullable(fallback)) return [data];
+    data = clone(fallback);
+  }
+  const callback = resolvers[schema.type];
+  if (!callback) throw new ValidationError(`unsupported type "${schema.type}"`, options);
+  try {
+    return callback(data, schema, options, strict);
+  } catch (error) {
+    if (!schema.meta.loose) throw error;
+    return [schema.meta.default];
+  }
+};
+Schema.from = function from(source) {
+  if (isNullable(source)) return Schema.any();
+  else if ([
+    "string",
+    "number",
+    "boolean"
+  ].includes(typeof source)) return Schema.const(source).required();
+  else if (source[kSchema]) return source;
+  else if (typeof source === "function") switch (source) {
+    case String:
+      return Schema.string().required();
+    case Number:
+      return Schema.number().required();
+    case Boolean:
+      return Schema.boolean().required();
+    case Function:
+      return Schema.function().required();
+    default:
+      return Schema.is(source).required();
+  }
+  else throw new TypeError(`cannot infer schema from ${source}`);
+};
+Schema.lazy = function lazy(builder) {
+  const toJSON2 = () => {
+    if (!schema.inner[kSchema]) {
+      schema.inner = schema.builder();
+      schema.inner.meta = {
+        ...schema.meta,
+        ...schema.inner.meta
+      };
+    }
+    return schema.inner.toJSON();
+  };
+  const schema = new Schema({
+    type: "lazy",
+    builder,
+    inner: { toJSON: toJSON2 }
+  });
+  return schema;
+};
+Schema.natural = function natural() {
+  return Schema.number().step(1).min(0);
+};
+Schema.percent = function percent() {
+  return Schema.number().step(0.01).min(0).max(1).role("slider");
+};
+Schema.date = function date() {
+  return Schema.union([Schema.is(Date), Schema.transform(Schema.string().role("datetime"), (value, options) => {
+    const date2 = new Date(value);
+    if (isNaN(+date2)) throw new ValidationError(`invalid date "${value}"`, options);
+    return date2;
+  }, true)]);
+};
+Schema.regExp = function regExp(flag = "") {
+  return Schema.union([Schema.is(RegExp), Schema.transform(Schema.string().role("regexp", { flag }), (value, options) => {
+    try {
+      return new RegExp(value, flag);
+    } catch (e) {
+      throw new ValidationError(e.message, options);
+    }
+  }, true)]);
+};
+Schema.arrayBuffer = function arrayBuffer(encoding) {
+  return Schema.union([
+    Schema.is(ArrayBuffer),
+    Schema.is(SharedArrayBuffer),
+    Schema.transform(Schema.any(), (value, options) => {
+      if (Binary.isSource(value)) return Binary.fromSource(value);
+      throw new ValidationError(`expected ArrayBufferSource but got ${value}`, options);
+    }, true),
+    ...encoding ? [Schema.transform(Schema.string(), (value, options) => {
+      try {
+        return encoding === "base64" ? Binary.fromBase64(value) : Binary.fromHex(value);
+      } catch (e) {
+        throw new ValidationError(e.message, options);
+      }
+    }, true)] : []
+  ]);
+};
+Schema.extend("lazy", (data, schema, options, strict) => {
+  if (!schema.inner[kSchema]) {
+    schema.inner = schema.builder();
+    schema.inner.meta = {
+      ...schema.meta,
+      ...schema.inner.meta
+    };
+    validateVolatileSchema(schema.inner, options.path, true);
+  }
+  return Schema.resolve(data, schema.inner, options, strict);
+});
+Schema.extend("any", (data) => {
+  return [data];
+});
+Schema.extend("never", (data, _, options) => {
+  throw new ValidationError(`expected nullable but got ${data}`, options);
+});
+Schema.extend("const", (data, { value }, options) => {
+  if (deepEqual(data, value)) return [value];
+  throw new ValidationError(`expected ${value} but got ${data}`, options);
+});
+function checkWithinRange(data, meta, description, options, skipMin = false) {
+  const { max = Infinity, min = -Infinity } = meta;
+  if (data > max) throw new ValidationError(`expected ${description} <= ${max} but got ${data}`, options);
+  if (data < min && !skipMin) throw new ValidationError(`expected ${description} >= ${min} but got ${data}`, options);
+}
+Schema.extend("string", (data, { meta }, options) => {
+  if (typeof data !== "string") throw new ValidationError(`expected string but got ${data}`, options);
+  if (meta.pattern) {
+    const regexp = new RegExp(meta.pattern.source, meta.pattern.flags);
+    if (!regexp.test(data)) throw new ValidationError(`expect string to match regexp ${regexp}`, options);
+  }
+  checkWithinRange(data.length, meta, "string length", options);
+  return [data];
+});
+function decimalShift(data, digits) {
+  const str = data.toString();
+  if (str.includes("e")) return data * Math.pow(10, digits);
+  const index = str.indexOf(".");
+  if (index === -1) return data * Math.pow(10, digits);
+  const frac = str.slice(index + 1);
+  const integer = str.slice(0, index);
+  if (frac.length <= digits) return +(integer + frac.padEnd(digits, "0"));
+  return +(integer + frac.slice(0, digits) + "." + frac.slice(digits));
+}
+function isMultipleOf(data, min, step) {
+  step = Math.abs(step);
+  if (!/^\d+\.\d+$/.test(step.toString())) return (data - min) % step === 0;
+  const index = step.toString().indexOf(".");
+  const digits = step.toString().slice(index + 1).length;
+  return Math.abs(decimalShift(data, digits) - decimalShift(min, digits)) % decimalShift(step, digits) === 0;
+}
+Schema.extend("number", (data, { meta }, options) => {
+  if (typeof data !== "number") throw new ValidationError(`expected number but got ${data}`, options);
+  checkWithinRange(data, meta, "number", options);
+  const { step } = meta;
+  if (step && !isMultipleOf(data, meta.min ?? 0, step)) throw new ValidationError(`expected number multiple of ${step} but got ${data}`, options);
+  return [data];
+});
+Schema.extend("boolean", (data, _, options) => {
+  if (typeof data === "boolean") return [data];
+  throw new ValidationError(`expected boolean but got ${data}`, options);
+});
+Schema.extend("bitset", (data, { bits, meta }, options) => {
+  let value = 0, keys = [];
+  if (typeof data === "number") {
+    value = data;
+    for (const key in bits) if (data & bits[key]) keys.push(key);
+  } else if (Array.isArray(data)) {
+    keys = data;
+    for (const key of keys) {
+      if (typeof key !== "string") throw new ValidationError(`expected string but got ${key}`, options);
+      if (key in bits) value |= bits[key];
+    }
+  } else throw new ValidationError(`expected number or array but got ${data}`, options);
+  if (value === meta.default) return [value];
+  return [value, keys];
+});
+Schema.extend("function", (data, _, options) => {
+  if (typeof data === "function") return [data];
+  throw new ValidationError(`expected function but got ${data}`, options);
+});
+Schema.extend("is", (data, { constructor }, options) => {
+  if (typeof constructor === "function") {
+    if (data instanceof constructor) return [data];
+    throw new ValidationError(`expected ${constructor.name} but got ${data}`, options);
+  } else {
+    if (isNullable(data)) throw new ValidationError(`expected ${constructor} but got ${data}`, options);
+    let prototype = Object.getPrototypeOf(data);
+    while (prototype) {
+      if (prototype.constructor?.name === constructor) return [data];
+      prototype = Object.getPrototypeOf(prototype);
+    }
+    throw new ValidationError(`expected ${constructor} but got ${data}`, options);
+  }
+});
+function property(data, key, schema, options) {
+  try {
+    const [value, adapted] = Schema.resolve(data[key], schema, {
+      ...options,
+      path: [...options.path || [], key]
+    });
+    if (adapted !== void 0) data[key] = adapted;
+    return value;
+  } catch (e) {
+    if (!options?.autofix) throw e;
+    delete data[key];
+    return schema.meta.volatile ? createVolatile(schema.meta.default) : schema.meta.default;
+  }
+}
+Schema.extend("array", (data, { inner, meta }, options) => {
+  if (!Array.isArray(data)) throw new ValidationError(`expected array but got ${data}`, options);
+  checkWithinRange(data.length, meta, "array length", options, !isNullable(inner.meta.default));
+  return [data.map((_, index) => property(data, index, inner, options))];
+});
+Schema.extend("dict", (data, { inner, sKey }, options, strict) => {
+  if (!isPlainObject(data)) throw new ValidationError(`expected object but got ${data}`, options);
+  const result = {};
+  for (const key in data) {
+    let rKey;
+    try {
+      rKey = Schema.resolve(key, sKey, options)[0];
+    } catch (error) {
+      if (strict) continue;
+      throw error;
+    }
+    result[rKey] = property(data, key, inner, options);
+    data[rKey] = data[key];
+    if (key !== rKey) delete data[key];
+  }
+  return [result];
+});
+Schema.extend("tuple", (data, { list }, options, strict) => {
+  if (!Array.isArray(data)) throw new ValidationError(`expected array but got ${data}`, options);
+  const result = list.map((inner, index) => property(data, index, inner, options));
+  if (strict) return [result];
+  result.push(...data.slice(list.length));
+  return [result];
+});
+function merge(result, data) {
+  for (const key in data) {
+    if (key in result) continue;
+    result[key] = data[key];
+  }
+}
+Schema.extend("object", (data, { dict }, options, strict) => {
+  if (!isPlainObject(data)) throw new ValidationError(`expected object but got ${data}`, options);
+  const result = {};
+  for (const key in dict) {
+    const value = property(data, key, dict[key], options);
+    if (!isNullable(value) || key in data) result[key] = value;
+  }
+  if (!strict) merge(result, data);
+  return [result];
+});
+Schema.extend("union", (data, { list, toString: toString2 }, options, strict) => {
+  const messages = [];
+  for (const inner of list) try {
+    return Schema.resolve(data, inner, options, strict);
+  } catch (error) {
+    messages.push(error);
+  }
+  throw new ValidationError(`expected ${toString2()} but got ${JSON.stringify(data)}`, options);
+});
+Schema.extend("intersect", (data, { list, toString: toString2 }, options, strict) => {
+  if (!list.length) return [data];
+  let result;
+  for (const inner of list) {
+    const value = Schema.resolve(data, inner, options, true)[0];
+    if (isNullable(value)) continue;
+    if (isNullable(result)) result = value;
+    else if (typeof result !== typeof value) throw new ValidationError(`expected ${toString2()} but got ${JSON.stringify(data)}`, options);
+    else if (typeof value === "object") merge(result ??= {}, value);
+    else if (result !== value) throw new ValidationError(`expected ${toString2()} but got ${JSON.stringify(data)}`, options);
+  }
+  if (!strict && isPlainObject(data)) merge(result, data);
+  return [result];
+});
+Schema.extend("transform", (data, { inner, callback, preserve }, options) => {
+  const [result, adapted = data] = Schema.resolve(data, inner, options, true);
+  if (preserve) return [callback(result)];
+  else return [callback(result), callback(adapted)];
+});
+var formatters = {};
+function defineMethod(name, keys, format) {
+  formatters[name] = format;
+  Object.assign(Schema, { [name](...args) {
+    const schema = new Schema({ type: name });
+    keys.forEach((key, index) => {
+      switch (key) {
+        case "sKey":
+          schema.sKey = args[index] ?? Schema.string();
+          break;
+        case "inner":
+          schema.inner = Schema.from(args[index]);
+          break;
+        case "list":
+          schema.list = args[index].map(Schema.from);
+          break;
+        case "dict":
+          schema.dict = mapValues(args[index], Schema.from);
+          break;
+        case "bits":
+          schema.bits = {};
+          for (const key2 in args[index]) {
+            if (typeof args[index][key2] !== "number") continue;
+            schema.bits[key2] = args[index][key2];
+          }
+          break;
+        case "callback": {
+          const callback = schema.callback = args[index];
+          callback["toJSON"] ||= () => callback.toString();
+          break;
+        }
+        case "constructor": {
+          const constructor = schema.constructor = args[index];
+          if (typeof constructor === "function") constructor["toJSON"] ||= () => constructor["name"];
+          break;
+        }
+        default:
+          schema[key] = args[index];
+      }
+    });
+    if (name === "object" || name === "dict") schema.meta.default = {};
+    else if (name === "array" || name === "tuple") schema.meta.default = [];
+    else if (name === "bitset") schema.meta.default = 0;
+    return schema;
+  } });
+}
+defineMethod("is", ["constructor"], ({ constructor }) => {
+  if (typeof constructor === "function") return constructor.name;
+  else return constructor;
+});
+defineMethod("any", [], () => "any");
+defineMethod("never", [], () => "never");
+defineMethod("const", ["value"], ({ value }) => typeof value === "string" ? JSON.stringify(value) : value);
+defineMethod("string", [], () => "string");
+defineMethod("number", [], () => "number");
+defineMethod("boolean", [], () => "boolean");
+defineMethod("bitset", ["bits"], () => "bitset");
+defineMethod("function", [], () => "function");
+defineMethod("array", ["inner"], ({ inner }) => `${inner.toString(true)}[]`);
+defineMethod("dict", ["inner", "sKey"], ({ inner, sKey }) => `{ [key: ${sKey.toString()}]: ${inner.toString()} }`);
+defineMethod("tuple", ["list"], ({ list }) => `[${list.map((inner) => inner.toString()).join(", ")}]`);
+defineMethod("object", ["dict"], ({ dict }) => {
+  if (Object.keys(dict).length === 0) return "{}";
+  return `{ ${Object.entries(dict).map(([key, inner]) => {
+    return `${key}${inner.meta.required ? "" : "?"}: ${inner.toString()}`;
+  }).join(", ")} }`;
+});
+defineMethod("union", ["list"], ({ list }, inline) => {
+  const result = list.map(({ toString: format }) => format()).join(" | ");
+  return inline ? `(${result})` : result;
+});
+defineMethod("intersect", ["list"], ({ list }) => {
+  return `${list.map((inner) => inner.toString(true)).join(" & ")}`;
+});
+defineMethod("transform", [
+  "inner",
+  "callback",
+  "preserve"
+], ({ inner }, isInner) => inner.toString(isInner));
+
 // src/host/export.ts
 var EXPORT_SCHEMA_VERSION = "1.0.0";
 var CSV_FORMULA_PREFIX = /^[\t\r\n ]*[=+\-@]/;
@@ -634,7 +1500,7 @@ function createHttpHandler(dependencies) {
         }
         case ROUTES.summary: {
           void dependencies.sessionNames.refresh(dependencies.store.sessionIds());
-          const snapshot = dependencies.store.snapshot({
+          const snapshot2 = dependencies.store.snapshot({
             days: parseDays(url.searchParams.get("days")),
             sessionLimit: parseLimit(url.searchParams.get("sessions"), 12, 100),
             recentLimit: parseLimit(url.searchParams.get("recent"), 20, 100),
@@ -644,7 +1510,7 @@ function createHttpHandler(dependencies) {
             refreshMs: dependencies.refreshMs,
             sessionNames: dependencies.sessionNames
           });
-          sendJson(response, 200, snapshot, method);
+          sendJson(response, 200, snapshot2, method);
           return;
         }
         case ROUTES.accounts: {
@@ -654,13 +1520,13 @@ function createHttpHandler(dependencies) {
         }
         case ROUTES.daily: {
           void dependencies.sessionNames.refresh(dependencies.store.sessionIds());
-          const snapshot = dependencies.store.dailyDetails({
+          const snapshot2 = dependencies.store.dailyDetails({
             days: parseDays(url.searchParams.get("days")),
             sessionLimit: parseLimit(url.searchParams.get("sessions"), 12, 100),
             now: now(),
             sessionNames: dependencies.sessionNames
           });
-          sendJson(response, 200, snapshot, method);
+          sendJson(response, 200, snapshot2, method);
           return;
         }
         case ROUTES.exportDaily: {
@@ -957,6 +1823,12 @@ function parseGenericSubscription(json, mapping) {
 }
 
 // src/host/accounts/registry.ts
+var DEFAULT_ACCOUNT_SOURCES = {
+  desktopAccount: true,
+  officialApi: true,
+  providers: true,
+  monitors: true
+};
 var MIN_REFRESH_MS = 6e4;
 var MAX_BACKOFF_MS = 30 * 6e4;
 function nextCycleDelay(baseMs, failures) {
@@ -1025,14 +1897,32 @@ var AccountRegistry = class {
   timer;
   /** Consecutive refresh cycles that ended with at least one account error. */
   failures = 0;
+  /** Ids whose source switch is off; never queried and excluded from the snapshot. */
+  disabledIds = /* @__PURE__ */ new Set();
   constructor(options) {
     this.options = options;
     this.now = options.now ?? Date.now;
     this.options.config = {
       ...options.config,
       enabled: options.config.enabled !== false,
-      refreshMs: clampRefresh(options.config.refreshMs, 6e5)
+      refreshMs: clampRefresh(options.config.refreshMs, 6e5),
+      sources: { ...DEFAULT_ACCOUNT_SOURCES, ...options.config.sources },
+      providers: options.config.providers ?? {}
     };
+    this.seedDisabledIds();
+  }
+  /** Static disabled ids: class switches, per-monitor switches, provider dict. */
+  seedDisabledIds() {
+    this.disabledIds = /* @__PURE__ */ new Set();
+    const sources = this.options.config.sources;
+    if (!sources.desktopAccount) this.disabledIds.add("deepseek-account");
+    if (!sources.officialApi) this.disabledIds.add("deepseek-api");
+    for (const monitor of this.options.config.monitors) {
+      if (monitor.enabled === false || !sources.monitors) this.disabledIds.add(monitor.id);
+    }
+    for (const [id, enabled] of Object.entries(this.options.config.providers)) {
+      if (!enabled) this.disabledIds.add(id);
+    }
   }
   /** Load the previous snapshot so the panel has data before the first query. */
   async loadCache() {
@@ -1055,8 +1945,10 @@ var AccountRegistry = class {
   /** The wire snapshot. */
   snapshot() {
     const order = this.definitions.length > 0 ? this.definitions.map((entry) => entry.id) : [...this.views.keys()];
-    const accounts = order.map((id) => this.views.get(id)).filter((entry) => entry !== void 0);
-    for (const view of this.views.values()) if (!order.includes(view.id)) accounts.push(view);
+    const accounts = order.map((id) => this.views.get(id)).filter((entry) => entry !== void 0 && !this.disabledIds.has(entry.id));
+    for (const view of this.views.values()) {
+      if (!order.includes(view.id) && !this.disabledIds.has(view.id)) accounts.push(view);
+    }
     return {
       schemaVersion: 1,
       generatedAt: this.now(),
@@ -1129,14 +2021,24 @@ var AccountRegistry = class {
   }
   async discover() {
     const definitions = [];
+    this.seedDisabledIds();
     const explicit = new Map(this.options.config.monitors.map((monitor) => [monitor.id, monitor]));
+    const sources = this.options.config.sources;
+    const providerEnabled = (id) => {
+      const value = this.options.config.providers[id];
+      return value === void 0 ? true : value;
+    };
     if (this.options.services.get("deepseekAccount") !== void 0) {
-      definitions.push({
-        id: "deepseek-account",
-        displayName: "DeepSeek Account",
-        mode: "balance",
-        adapter: "host"
-      });
+      if (sources.desktopAccount) {
+        definitions.push({
+          id: "deepseek-account",
+          displayName: "DeepSeek Account",
+          mode: "balance",
+          adapter: "host"
+        });
+      } else {
+        this.disabledIds.add("deepseek-account");
+      }
     }
     const settings = this.options.services.get("settings");
     if (settings !== void 0 && typeof settings.describe === "function") {
@@ -1151,6 +2053,10 @@ var AccountRegistry = class {
       if (providers !== null && typeof providers === "object" && !Array.isArray(providers)) {
         for (const [id, raw] of Object.entries(providers)) {
           if (raw === null || typeof raw !== "object") continue;
+          if (!sources.providers || !providerEnabled(id)) {
+            this.disabledIds.add(id);
+            continue;
+          }
           const profile = raw;
           const baseURL = stringOrNull(profile.baseURL) ?? void 0;
           const credentialRef = stringOrNull(profile.apiKeyEnv) ?? void 0;
@@ -1171,19 +2077,27 @@ var AccountRegistry = class {
       }
       const deepseek = descriptors.find((entry) => String(entry.ns).endsWith("llm-deepseek"));
       if (deepseek !== void 0) {
-        const value = deepseek.value !== null && typeof deepseek.value === "object" ? deepseek.value : {};
-        definitions.push({
-          id: "deepseek-api",
-          displayName: "DeepSeek API",
-          mode: "balance",
-          adapter: "http",
-          baseURL: stringOrNull(value.baseURL) ?? "https://api.deepseek.com",
-          credentialRef: stringOrNull(value.apiKeyEnv) ?? "DEEPSEEK_API_KEY",
-          scheme: "deepseek"
-        });
+        if (sources.officialApi) {
+          const value = deepseek.value !== null && typeof deepseek.value === "object" ? deepseek.value : {};
+          definitions.push({
+            id: "deepseek-api",
+            displayName: "DeepSeek API",
+            mode: "balance",
+            adapter: "http",
+            baseURL: stringOrNull(value.baseURL) ?? "https://api.deepseek.com",
+            credentialRef: stringOrNull(value.apiKeyEnv) ?? "DEEPSEEK_API_KEY",
+            scheme: "deepseek"
+          });
+        } else {
+          this.disabledIds.add("deepseek-api");
+        }
       }
     }
     for (const monitor of explicit.values()) {
+      if (monitor.enabled === false || !sources.monitors) {
+        this.disabledIds.add(monitor.id);
+        continue;
+      }
       const index = definitions.findIndex((entry) => entry.id === monitor.id);
       const definition = {
         id: monitor.id,
@@ -1333,6 +2247,7 @@ function readMonitors(value) {
       ...stringOrNull(record.displayName) === null ? {} : { displayName: stringOrNull(record.displayName) },
       ...stringOrNull(record.credentialRef) === null ? {} : { credentialRef: stringOrNull(record.credentialRef) },
       ...record.scheme === "deepseek" || record.scheme === "moonshot" || record.scheme === "zai" || record.scheme === "openrouter" || record.scheme === "orcarouter" ? { scheme: record.scheme } : {},
+      ...record.enabled === void 0 ? {} : { enabled: record.enabled !== false },
       ...record.headers !== null && typeof record.headers === "object" ? { headers: record.headers } : {},
       ...record.balance !== null && typeof record.balance === "object" ? { balance: record.balance } : {},
       ...record.subscription !== null && typeof record.subscription === "object" ? { subscription: record.subscription } : {},
@@ -1359,15 +2274,15 @@ function applyCostSample(accumulator, sample, direction = 1) {
   if (next === 0) accumulator.amounts.delete(sample.currency);
   else accumulator.amounts.set(sample.currency, next);
 }
-function mergeCost(into, from) {
-  into.pricedCalls += from.pricedCalls;
-  into.unpricedCalls += from.unpricedCalls;
-  for (const [currency, amount] of from.amounts) {
+function mergeCost(into, from2) {
+  into.pricedCalls += from2.pricedCalls;
+  into.unpricedCalls += from2.unpricedCalls;
+  for (const [currency, amount] of from2.amounts) {
     const next = (into.amounts.get(currency) ?? 0) + amount;
     if (next === 0) into.amounts.delete(currency);
     else into.amounts.set(currency, next);
   }
-  if (from.pricedCalls > 0) for (const ruleId of from.ruleIds) into.ruleIds.add(ruleId);
+  if (from2.pricedCalls > 0) for (const ruleId of from2.ruleIds) into.ruleIds.add(ruleId);
   return into;
 }
 function roundAmount(amount) {
@@ -1409,10 +2324,10 @@ function count(value) {
   return Math.round(number);
 }
 function dayKey(time) {
-  const date = new Date(Number.isFinite(time) ? time : Date.now());
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
+  const date2 = new Date(Number.isFinite(time) ? time : Date.now());
+  const month = String(date2.getMonth() + 1).padStart(2, "0");
+  const day = String(date2.getDate()).padStart(2, "0");
+  return `${date2.getFullYear()}-${month}-${day}`;
 }
 function emptyBuckets() {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -1568,16 +2483,16 @@ function windowOf2(limit, currency, accumulator) {
   const sameCurrency = rendered.currency === null || rendered.currency === currency;
   const costComplete = rendered.complete && sameCurrency;
   const spend = rendered.amount;
-  const percent = limit !== null && spend !== null ? Math.round(spend / limit * 1e3) / 10 : null;
+  const percent2 = limit !== null && spend !== null ? Math.round(spend / limit * 1e3) / 10 : null;
   if (!costComplete) {
     return { limit, currency, spend: null, percent: null, costComplete, level: null };
   }
-  const level = limit !== null && percent !== null ? percent >= 100 ? "exceeded" : percent >= WARN_AT ? "warn" : "ok" : null;
+  const level = limit !== null && percent2 !== null ? percent2 >= 100 ? "exceeded" : percent2 >= WARN_AT ? "warn" : "ok" : null;
   return {
     limit,
     currency,
     spend,
-    percent,
+    percent: percent2,
     costComplete,
     level
   };
@@ -1913,9 +2828,9 @@ function unitPricesAt(rule, at) {
   const clock = zonedClock(at, rule.schedule.timezone);
   const inPeakDay = rule.schedule.peakDays.includes(clock.weekday);
   const inPeakWindow = rule.schedule.peakWindows.some(([start, end]) => {
-    const from = minuteOf(start);
+    const from2 = minuteOf(start);
     const to = minuteOf(end);
-    return from !== null && to !== null && clock.minute >= from && clock.minute < to;
+    return from2 !== null && to !== null && clock.minute >= from2 && clock.minute < to;
   });
   if ("peak" in rule.pricing && "offPeak" in rule.pricing) {
     return inPeakDay && inPeakWindow ? rule.pricing.peak : rule.pricing.offPeak;
@@ -2009,6 +2924,8 @@ function resolveConfig(input) {
   const accountsRaw = config.accounts !== null && typeof config.accounts === "object" ? config.accounts : {};
   const accountRefresh = Number(accountsRaw.refreshMs);
   const accountTimeout = Number(accountsRaw.timeoutMs);
+  const sourcesRaw = accountsRaw.sources !== null && typeof accountsRaw.sources === "object" ? accountsRaw.sources : {};
+  const providersRaw = accountsRaw.providers !== null && typeof accountsRaw.providers === "object" ? accountsRaw.providers : {};
   return {
     dataFile,
     refreshMs: Number.isFinite(refresh) && refresh >= 3e3 ? Math.floor(refresh) : DEFAULT_REFRESH_MS,
@@ -2022,10 +2939,27 @@ function resolveConfig(input) {
       enabled: accountsRaw.enabled === void 0 ? true : accountsRaw.enabled !== false,
       refreshMs: Number.isFinite(accountRefresh) && accountRefresh >= 6e4 ? Math.min(Math.floor(accountRefresh), 864e5) : 6e5,
       timeoutMs: Number.isFinite(accountTimeout) && accountTimeout >= 1e3 ? Math.min(Math.floor(accountTimeout), 6e4) : 15e3,
-      monitors: readMonitors(accountsRaw.monitors)
+      monitors: readMonitors(accountsRaw.monitors),
+      sources: resolveAccountSources(sourcesRaw),
+      providers: resolveProviderSwitches(providersRaw)
     },
     budgets: resolveBudgetConfig(config.budgets)
   };
+}
+function resolveAccountSources(raw) {
+  return {
+    desktopAccount: raw.desktopAccount === void 0 ? true : raw.desktopAccount !== false,
+    officialApi: raw.officialApi === void 0 ? true : raw.officialApi !== false,
+    providers: raw.providers === void 0 ? true : raw.providers !== false,
+    monitors: raw.monitors === void 0 ? true : raw.monitors !== false
+  };
+}
+function resolveProviderSwitches(raw) {
+  const result = {};
+  for (const [id, value] of Object.entries(raw)) {
+    if (typeof id === "string" && id.length > 0) result[id] = value !== false;
+  }
+  return result;
 }
 
 // src/host/ledger.ts
@@ -2366,10 +3300,10 @@ var UsageStore = class {
     if (index >= 0) this.recent.splice(index, 1);
   }
   /** Merge the cost accumulators of every day inside the inclusive range. */
-  costBetween(from, to) {
+  costBetween(from2, to) {
     const accumulator = createCostAccumulator();
     for (const [day, entry] of this.days) {
-      if (day < from || day > to) continue;
+      if (day < from2 || day > to) continue;
       mergeCost(accumulator, entry.cost);
     }
     return accumulator;
@@ -2632,6 +3566,33 @@ var UsageStore = class {
 
 // src/host/index.ts
 var PACKAGE = "token-usage-statistic";
+var accountSourcesSchema = Schema.object({
+  desktopAccount: Schema.boolean().description("DSH Desktop \u5DF2\u767B\u5F55\u8D26\u6237\u7684\u4F59\u989D\u67E5\u8BE2").default(true),
+  officialApi: Schema.boolean().description("\u5B98\u65B9 DeepSeek API Key \u7684\u4F59\u989D\u67E5\u8BE2").default(true),
+  providers: Schema.boolean().description("llm-pi-ai \u53D1\u73B0\u7684\u5168\u90E8\u63D0\u4F9B\u5546\u4F59\u989D\u67E5\u8BE2").default(true),
+  monitors: Schema.boolean().description("\u81EA\u5B9A\u4E49\u67E5\u8BE2\u63A5\u53E3\uFF08monitors\uFF09\u7684\u4F59\u989D\u67E5\u8BE2").default(true)
+});
+var Config = Schema.object({
+  dataFile: Schema.string().description("\u8D26\u672C\u8DEF\u5F84\uFF1B\u7559\u7A7A\u4F7F\u7528 $DSH_HOME/token-usage-statistic/usage.jsonl").default(""),
+  refreshMs: Schema.number().min(3e3).description("\u9762\u677F\u6570\u636E\u5237\u65B0\u95F4\u9694\uFF08\u6BEB\u79D2\uFF09").default(15e3),
+  sessionLimit: Schema.number().min(1).max(100).description("\u4F1A\u8BDD\u5217\u8868\u6761\u6570\u4E0A\u9650").default(12),
+  recentLimit: Schema.number().min(0).max(5e3).description("\u6700\u8FD1\u4F1A\u8BDD\u6761\u6570\u4E0A\u9650").default(200),
+  backfill: Schema.boolean().description("\u542F\u52A8\u540E\u540E\u53F0\u56DE\u586B\u5386\u53F2\u7528\u91CF").default(true),
+  modelAliases: Schema.dict(Schema.string()).description("\u6A21\u578B\u522B\u540D\u6620\u5C04").default({}),
+  pricing: Schema.object({
+    rules: Schema.array(Schema.any()).description("\u5B9A\u4EF7\u89C4\u5219").default([]),
+    providers: Schema.array(Schema.string()).description("\u53C2\u4E0E\u8BA1\u4EF7\u7684\u63D0\u4F9B\u5546 id").default([])
+  }).default({}),
+  accounts: Schema.object({
+    enabled: Schema.boolean().description("\u603B\u5F00\u5173\uFF1A\u5173\u95ED\u540E\u540E\u53F0\u4E0D\u67E5\u8BE2\u4EFB\u4F55\u4F59\u989D\uFF08\u624B\u52A8\u5237\u65B0\u4ECD\u53EF\u7528\uFF09").default(true),
+    refreshMs: Schema.number().min(6e4).max(864e5).description("\u4F59\u989D\u67E5\u8BE2\u95F4\u9694\uFF08\u6BEB\u79D2\uFF0C\u9ED8\u8BA4 10 \u5206\u949F\uFF09").default(6e5),
+    timeoutMs: Schema.number().min(1e3).max(6e4).description("\u5355\u6B21\u4F59\u989D\u67E5\u8BE2\u8D85\u65F6\uFF08\u6BEB\u79D2\uFF09").default(15e3),
+    sources: accountSourcesSchema.default({}),
+    providers: Schema.dict(Schema.boolean()).description('\u6309\u63D0\u4F9B\u5546\u5F00\u5173\uFF1Aid \u2192 \u662F\u5426\u67E5\u8BE2\uFF08\u7F3A\u7701=\u67E5\u8BE2\uFF09\uFF0C\u4F8B\u5982 { "moonshot": false }').default({}),
+    monitors: Schema.array(Schema.dict(Schema.any())).description("\u81EA\u5B9A\u4E49\u67E5\u8BE2\u63A5\u53E3\u5217\u8868\uFF08\u63A8\u8350\u5728\u914D\u7F6E\u6587\u4EF6\u4E2D\u7F16\u8F91\uFF09").default([])
+  }).default({}),
+  budgets: Schema.dict(Schema.any()).description("\u9884\u7B97\u914D\u7F6E\uFF08daily/monthly \u9650\u989D\u4E0E\u9608\u503C\uFF09").default({})
+}).default({});
 function warn(...values) {
   try {
     console.warn(`[${PACKAGE}]`, ...values);
@@ -2776,6 +3737,7 @@ async function apply(ctx, config) {
   }
 }
 export {
+  Config,
   PACKAGE,
   apply
 };

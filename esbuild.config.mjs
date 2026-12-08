@@ -5,6 +5,11 @@
  * classic browser script whose entry registers a lazy factory with the Web
  * shell's module loader. Neither half imports React at build time: the factory
  * receives the shell's shared React through its `require` seed.
+ *
+ * The Host half bundles `@deepseek-ai/schemastery` (a devDependency) so the
+ * shipped `index.js` stays self-contained: the exported `Config` schema is
+ * evaluated at activation without a runtime dependency on the package. Node
+ * built-ins are external by default on the node platform.
  */
 
 import { build } from 'esbuild'
@@ -23,7 +28,6 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node20',
-  packages: 'external',
 })
 
 await build({

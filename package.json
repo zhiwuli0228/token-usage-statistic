@@ -67,6 +67,7 @@
     }
   },
   "devDependencies": {
+    "@deepseek-ai/schemastery": "~3.19.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "esbuild": "^0.28.2",

@@ -4,7 +4,7 @@ This file is the **project continuity snapshot**. Update it after every complete
 
 ## Current Phase
 
-The plugin is usable and published. `1.2.0` is the latest npm release (2026-12-07). `main` matches `1.2.0`; the lazy-polling, failure-backoff, and crash-hardening work went out in that release.
+The plugin is usable and published. `1.2.0` is the latest npm release (2026-12-07). `main` adds unreleased per-source balance-query switches with a settings-UI schema (see "On `main`, not yet released").
 
 ## Published in 1.0.2
 
@@ -46,7 +46,7 @@ The plugin is usable and published. `1.2.0` is the latest npm release (2026-12-0
 - [x] Installer hardening: app-running check is bounded to 5 s; `--force` skips the check entirely; desktop dry-run tests pass `--force`
 - [x] Self-contained `/token-usage-statistic/panel` HTML page for external iframe embedding: inline CSS/JS, six metric cards, cost section, provider and daily tables, range label, manual refresh, visible HTTP/error bar, fixed 15-second auto-refresh, and `esc()` on every HTML interpolation
 
-## Published in 1.2.0 (current `main`)
+## Published in 1.2.0
 
 - [x] Local snapshot cache with a 30-minute TTL; no fetch at client activation — the first request happens when the panel opens
 - [x] Lazy adaptive polling: panel requests start only when opened, pause while hidden/unfocused, resume with an immediate refresh on return, and back off exponentially after failures (summary/daily cap 5 min)
@@ -54,13 +54,19 @@ The plugin is usable and published. `1.2.0` is the latest npm release (2026-12-0
 - [x] Crash hardening: every background Host task is rejection-guarded and HTTP response writes tolerate a closed peer, so a failing upstream API can no longer take down the Host
 - [x] `/panel` page auto-refresh made lazy: pauses while the page is hidden and backs off after failures
 
+## On `main`, not yet released
+
+- [x] Per-source balance-query switches, every source on by default: `accounts.sources` (desktop account / official API / llm-pi-ai providers / custom monitors), `accounts.providers` (per provider id), and `accounts.monitors[].enabled`; a disabled source is neither queried nor shown (cached rows included)
+- [x] The plugin exports a `Config` schema (`@deepseek-ai/schemastery`, bundled into `index.js` as a devDependency), so the DSH settings UI renders the switches and the loader validates the row config at activation
+
 ## Tests and Verification
 
-- `vitest` 5.1.0: 148 tests across 16 files
+- `vitest` 5.1.0: 154 tests across 16 files
 - `npm run typecheck`
 - `npm run build`
 - `npm run test:bundle` (fake-shell bundle smoke)
 - `node tools/check-contract.mjs`
+- Live host: `Config.listConfigs` reports `status: schema` with the `accounts.sources` / `accounts.providers` fields
 
 ## Current Constraints
 

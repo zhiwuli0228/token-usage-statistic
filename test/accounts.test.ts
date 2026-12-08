@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { AccountRegistry, nextCycleDelay, readMonitors, type AccountServices } from '../src/host/accounts/registry.js'
+import { AccountRegistry, DEFAULT_ACCOUNT_SOURCES, nextCycleDelay, readMonitors, type AccountServices } from '../src/host/accounts/registry.js'
 import { AccountError, fetchJson } from '../src/host/accounts/net.js'
 import {
   parseGenericBalance,
@@ -195,7 +195,7 @@ describe('account registry', () => {
     const instance = new AccountRegistry({
       services: services(),
       dataDir: directory,
-      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors },
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors, sources: DEFAULT_ACCOUNT_SOURCES, providers: {} },
       version: '0.2.0',
       fetchImpl,
     })
@@ -217,7 +217,7 @@ describe('account registry', () => {
         deepseekAccount: { getState: async () => ({ status: 'signed-out' }) },
       }),
       dataDir: directory,
-      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [] },
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [], sources: DEFAULT_ACCOUNT_SOURCES, providers: {} },
       version: '0.2.0',
       fetchImpl: fakeFetch({}).fetchImpl,
     })
@@ -232,7 +232,7 @@ describe('account registry', () => {
     const instance = new AccountRegistry({
       services: services(),
       dataDir: directory,
-      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [] },
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [], sources: DEFAULT_ACCOUNT_SOURCES, providers: {} },
       version: '0.2.0',
       fetchImpl: async (url: string) => {
         if (new URL(url).host === 'api.z.ai') throw new Error('upstream down')
@@ -257,7 +257,7 @@ describe('account registry', () => {
     const instance = new AccountRegistry({
       services: services(),
       dataDir: directory,
-      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors },
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors, sources: DEFAULT_ACCOUNT_SOURCES, providers: {} },
       version: '0.2.0',
       fetchImpl,
     })
@@ -277,7 +277,7 @@ describe('account registry', () => {
         },
       },
       dataDir: directory,
-      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [] },
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [], sources: DEFAULT_ACCOUNT_SOURCES, providers: {} },
       version: '0.2.0',
       fetchImpl: async () => json({}),
       log: (message) => logs.push(message),
@@ -295,7 +295,7 @@ describe('account registry', () => {
       const instance = new AccountRegistry({
         services: services(),
         dataDir: directory,
-        config: { enabled: false, refreshMs: 600000, timeoutMs: 15000, monitors: [] },
+        config: { enabled: false, refreshMs: 600000, timeoutMs: 15000, monitors: [], sources: DEFAULT_ACCOUNT_SOURCES, providers: {} },
         version: '0.2.0',
         fetchImpl: async () => {
           calls += 1
@@ -320,5 +320,119 @@ describe('account registry', () => {
     expect(nextCycleDelay(60_000, 99)).toBe(1800000)
     expect(nextCycleDelay(Number.NaN, 1)).toBe(600000)
     expect(nextCycleDelay(600000, -1)).toBe(600000)
+  })
+
+  it('drops a source class when its switch is off and never queries it', async () => {
+    const directory = await tempDir()
+    const { fetchImpl, calls } = fakeFetch({
+      'api.deepseek.com': () => json({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '9' }] }),
+      'api.z.ai': () => json({ data: { total_balance: 7, currency: 'USD' } }),
+    })
+    const monitors = readMonitors([
+      { id: 'custom', mode: 'balance', baseURL: 'https://billing.example.com/balance', credentialRef: 'CUSTOM_KEY', balance: { total: '/data/total' } },
+    ])
+    const instance = new AccountRegistry({
+      services: services(),
+      dataDir: directory,
+      config: {
+        enabled: true,
+        refreshMs: 600000,
+        timeoutMs: 15000,
+        monitors,
+        sources: { desktopAccount: false, officialApi: false, providers: false, monitors: false },
+        providers: {},
+      },
+      version: '0.2.0',
+      fetchImpl,
+    })
+
+    await instance.refresh()
+    expect(instance.snapshot().accounts).toEqual([])
+    expect(calls).toEqual([])
+  })
+
+  it('drops a single provider when its per-provider switch is off', async () => {
+    const directory = await tempDir()
+    const { fetchImpl, calls } = fakeFetch({
+      'api.deepseek.com': () => json({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '9' }] }),
+      'api.z.ai': () => json({ data: { total_balance: 7, currency: 'USD' } }),
+    })
+    const instance = new AccountRegistry({
+      services: services(),
+      dataDir: directory,
+      config: {
+        enabled: true,
+        refreshMs: 600000,
+        timeoutMs: 15000,
+        monitors: [],
+        sources: DEFAULT_ACCOUNT_SOURCES,
+        providers: { zai: false },
+      },
+      version: '0.2.0',
+      fetchImpl,
+    })
+
+    await instance.refresh()
+    const byId = new Map(instance.snapshot().accounts.map((account) => [account.id, account]))
+    expect(byId.has('zai')).toBe(false)
+    expect(byId.has('huawei')).toBe(true)
+    expect(byId.has('deepseek-api')).toBe(true)
+    expect(calls.some((url) => url.includes('api.z.ai'))).toBe(false)
+  })
+
+  it('hides a monitor whose own enabled switch is off', async () => {
+    const directory = await tempDir()
+    const { fetchImpl, calls } = fakeFetch({
+      'api.deepseek.com': () => json({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '9' }] }),
+    })
+    const monitors = readMonitors([
+      { id: 'quiet', mode: 'balance', baseURL: 'https://quiet.example.com/balance', credentialRef: 'QUIET_KEY', balance: { total: '/total' }, enabled: false },
+      { id: 'loud', mode: 'balance', baseURL: 'https://loud.example.com/balance', credentialRef: 'LOUD_KEY', balance: { total: '/total' } },
+    ])
+    const instance = new AccountRegistry({
+      services: services(),
+      dataDir: directory,
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors, sources: DEFAULT_ACCOUNT_SOURCES, providers: {} },
+      version: '0.2.0',
+      fetchImpl,
+    })
+
+    await instance.refresh()
+    const ids = instance.snapshot().accounts.map((account) => account.id)
+    expect(ids).not.toContain('quiet')
+    expect(ids).toContain('loud')
+    expect(calls.some((url) => url.includes('quiet.example.com'))).toBe(false)
+  })
+
+  it('excludes a cached view once its source is disabled', async () => {
+    const directory = await tempDir()
+    const live = new AccountRegistry({
+      services: services(),
+      dataDir: directory,
+      config: { enabled: true, refreshMs: 600000, timeoutMs: 15000, monitors: [], sources: DEFAULT_ACCOUNT_SOURCES, providers: {} },
+      version: '0.2.0',
+      fetchImpl: fakeFetch({
+        'api.deepseek.com': () => json({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '9' }] }),
+      }).fetchImpl,
+    })
+    await live.refresh()
+    expect(live.snapshot().accounts.map((account) => account.id)).toContain('deepseek-api')
+
+    const disabled = new AccountRegistry({
+      services: services(),
+      dataDir: directory,
+      config: {
+        enabled: true,
+        refreshMs: 600000,
+        timeoutMs: 15000,
+        monitors: [],
+        sources: { ...DEFAULT_ACCOUNT_SOURCES, officialApi: false },
+        providers: {},
+      },
+      version: '0.2.0',
+      fetchImpl: fakeFetch({}).fetchImpl,
+    })
+    await disabled.loadCache()
+    expect(disabled.snapshot().accounts.map((account) => account.id)).not.toContain('deepseek-api')
   })
 })

@@ -91,4 +91,39 @@ describe('config', () => {
   it('clamps an account refresh below one minute', () => {
     expect(resolveConfig({ accounts: { refreshMs: 1000 } }).accounts.refreshMs).toBe(600000)
   })
+
+  it('tracks every balance source by default and honours per-source switches', () => {
+    expect(resolveConfig({}).accounts.sources).toEqual({
+      desktopAccount: true,
+      officialApi: true,
+      providers: true,
+      monitors: true,
+    })
+    const switched = resolveConfig({
+      accounts: {
+        sources: { desktopAccount: false, officialApi: false, providers: false, monitors: false },
+      },
+    })
+    expect(switched.accounts.sources).toEqual({
+      desktopAccount: false,
+      officialApi: false,
+      providers: false,
+      monitors: false,
+    })
+    // Only an explicit `false` disables; malformed values stay enabled.
+    const malformed = resolveConfig({ accounts: { sources: { desktopAccount: 0, officialApi: null, providers: 'no' } } })
+    expect(malformed.accounts.sources.desktopAccount).toBe(true)
+    expect(malformed.accounts.sources.officialApi).toBe(true)
+    expect(malformed.accounts.sources.providers).toBe(true)
+    expect(malformed.accounts.sources.monitors).toBe(true)
+  })
+
+  it('resolves per-provider switches where only explicit false disables', () => {
+    expect(resolveConfig({}).accounts.providers).toEqual({})
+    expect(resolveConfig({ accounts: { providers: { moonshot: false, zai: true } } }).accounts.providers).toEqual({
+      moonshot: false,
+      zai: true,
+    })
+    expect(resolveConfig({ accounts: { providers: { moonshot: 0 } } }).accounts.providers).toEqual({ moonshot: true })
+  })
 })

@@ -10,7 +10,12 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { DEFAULT_MODEL_ALIASES, DEFAULT_PRICED_PROVIDERS } from './pricing.js'
-import { readMonitors, type AccountsConfig } from './accounts/registry.js'
+import {
+  DEFAULT_ACCOUNT_SOURCES,
+  readMonitors,
+  type AccountSourcesConfig,
+  type AccountsConfig,
+} from './accounts/registry.js'
 import { resolveBudgetConfig, type BudgetConfig } from './budgets.js'
 import type { PricingRule } from './types.js'
 
@@ -84,6 +89,10 @@ export function resolveConfig(input: unknown): ResolvedConfig {
   const accountsRaw = config.accounts !== null && typeof config.accounts === 'object' ? (config.accounts as Record<string, unknown>) : {}
   const accountRefresh = Number(accountsRaw.refreshMs)
   const accountTimeout = Number(accountsRaw.timeoutMs)
+  const sourcesRaw =
+    accountsRaw.sources !== null && typeof accountsRaw.sources === 'object' ? (accountsRaw.sources as Record<string, unknown>) : {}
+  const providersRaw =
+    accountsRaw.providers !== null && typeof accountsRaw.providers === 'object' ? (accountsRaw.providers as Record<string, unknown>) : {}
 
   return {
     dataFile,
@@ -99,7 +108,28 @@ export function resolveConfig(input: unknown): ResolvedConfig {
       refreshMs: Number.isFinite(accountRefresh) && accountRefresh >= 60000 ? Math.min(Math.floor(accountRefresh), 86400000) : 600000,
       timeoutMs: Number.isFinite(accountTimeout) && accountTimeout >= 1000 ? Math.min(Math.floor(accountTimeout), 60000) : 15000,
       monitors: readMonitors(accountsRaw.monitors),
+      sources: resolveAccountSources(sourcesRaw),
+      providers: resolveProviderSwitches(providersRaw),
     },
     budgets: resolveBudgetConfig(config.budgets),
   }
+}
+
+/** Every source participates unless its switch is explicitly `false`. */
+function resolveAccountSources(raw: Record<string, unknown>): AccountSourcesConfig {
+  return {
+    desktopAccount: raw.desktopAccount === undefined ? true : raw.desktopAccount !== false,
+    officialApi: raw.officialApi === undefined ? true : raw.officialApi !== false,
+    providers: raw.providers === undefined ? true : raw.providers !== false,
+    monitors: raw.monitors === undefined ? true : raw.monitors !== false,
+  }
+}
+
+/** Per-provider switches: only ids explicitly set to `false` are disabled. */
+function resolveProviderSwitches(raw: Record<string, unknown>): Record<string, boolean> {
+  const result: Record<string, boolean> = {}
+  for (const [id, value] of Object.entries(raw)) {
+    if (typeof id === 'string' && id.length > 0) result[id] = value !== false
+  }
+  return result
 }
