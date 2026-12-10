@@ -7,6 +7,7 @@
 
 import type { LocaleLike } from './i18n.js'
 import { installLocale } from './i18n.js'
+import { registerConfigPage } from './config.js'
 import { Panel } from './panel.js'
 import { h } from './react.js'
 
@@ -24,6 +25,8 @@ export interface ClientContext {
   slots: SlotsLike
   locale: LocaleLike
   effect(callback: () => (() => void) | void): unknown
+  /** Read a service the shell may or may not provide; missing ones stay undefined. */
+  get?(name: string): unknown
 }
 
 export interface ClientModule {
@@ -71,7 +74,10 @@ function PanelIcon(props: { size?: number; active?: boolean }) {
 export function createClientModule(): ClientModule {
   return {
     name: 'token-usage-statistic',
-    inject: ['slots', 'locale'],
+    // `configForms` is the settings editor service the config page reads and
+    // writes; declaring it parks this module until the service is up, so the
+    // registration does not depend on client load order across hosts.
+    inject: ['slots', 'locale', 'configForms'],
     apply(ctx: ClientContext): void {
       const installation = installLocale(ctx.locale, (message) => {
         try {
@@ -100,6 +106,8 @@ export function createClientModule(): ClientModule {
           () => h(Panel, { translate: installation.translate, locale: ctx.locale }),
         ),
       )
+
+      registerConfigPage(ctx, installation.translate)
     },
   }
 }

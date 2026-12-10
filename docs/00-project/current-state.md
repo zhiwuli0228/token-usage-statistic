@@ -4,7 +4,7 @@ This file is the **project continuity snapshot**. Update it after every complete
 
 ## Current Phase
 
-The plugin is usable and published. `1.2.0` is the latest npm release (2026-12-07). `main` adds unreleased per-source balance-query switches with a settings-UI schema (see "On `main`, not yet released").
+The plugin is usable and published. `1.3.0` is the latest npm release (2026-12-10), adding per-source balance-query switches and a visual config page on the plugin detail page.
 
 ## Published in 1.0.2
 
@@ -54,19 +54,21 @@ The plugin is usable and published. `1.2.0` is the latest npm release (2026-12-0
 - [x] Crash hardening: every background Host task is rejection-guarded and HTTP response writes tolerate a closed peer, so a failing upstream API can no longer take down the Host
 - [x] `/panel` page auto-refresh made lazy: pauses while the page is hidden and backs off after failures
 
-## On `main`, not yet released
+## Published in 1.3.0
 
 - [x] Per-source balance-query switches, every source on by default: `accounts.sources` (desktop account / official API / llm-pi-ai providers / custom monitors), `accounts.providers` (per provider id), and `accounts.monitors[].enabled`; a disabled source is neither queried nor shown (cached rows included)
-- [x] The plugin exports a `Config` schema (`@deepseek-ai/schemastery`, bundled into `index.js` as a devDependency), so the DSH settings UI renders the switches and the loader validates the row config at activation
+- [x] The plugin exports a `Config` schema (`@deepseek-ai/schemastery`, bundled into `index.js` as a devDependency)
+- [x] Visual config page on the plugin detail page: the client registers into the `plugins.bundle.config` slot (`dsh-client-ui-plugin-manager`) and renders switches for the master toggle, the four source classes, and per-provider ids. The `accounts` config subtree is `.volatile()`, so edits go through the official `configForms` / `settings.update` path: the row config is written to the profile patch (`cordis.patch.yml`) and applied in place, the host re-reads it via `Symbol.for('cosmokit.volatile.write')` and `registry.reconfigure` on `settings/document-updated`, and a disabled source stops being queried immediately (no plugin restart). See `docs/03-changes/20261209-visual-source-switches.md`.
 
 ## Tests and Verification
 
-- `vitest` 5.1.0: 154 tests across 16 files
+- `vitest` 5.1.0: 169 tests across 17 files
 - `npm run typecheck`
 - `npm run build`
 - `npm run test:bundle` (fake-shell bundle smoke)
 - `node tools/check-contract.mjs`
 - Live host: `Config.listConfigs` reports `status: schema` with the `accounts.sources` / `accounts.providers` fields
+- Live web UI (DSH Web 0.2.3-alpha.2): plugin detail page renders the config switches; toggling writes the profile patch and the host stops querying the disabled source (verified via `/token-usage-statistic/api/accounts`)
 
 ## Current Constraints
 

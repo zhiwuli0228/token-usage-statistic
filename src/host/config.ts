@@ -32,6 +32,27 @@ export interface PluginConfig {
   budgets?: unknown
 }
 
+/**
+ * Cross-realm marker shared by the cordis/cosmokit volatile config protocol.
+ * Declared with `Symbol.for` so it matches the runtime's own reference even
+ * across separate ESM/CJS copies of the shared library.
+ */
+const VOLATILE_WRITE = Symbol.for('cosmokit.volatile.write')
+
+/** Whether a value is a cordis volatile field reference (has `.get()` and the marker). */
+function isVolatileField(value: unknown): value is { get(): unknown } {
+  return typeof value === 'object' && value !== null && VOLATILE_WRITE in value
+}
+
+/**
+ * Unwrap a volatile field reference to its current snapshot. Plain values pass
+ * through unchanged, so callers may feed either the raw row config or the
+ * running cordis `Config` object.
+ */
+export function unwrapField<T>(value: T): T {
+  return isVolatileField(value) ? (value.get() as T) : value
+}
+
 /** Normalized config used by the plugin. */
 export interface ResolvedConfig {
   dataFile: string
@@ -86,7 +107,9 @@ export function resolveConfig(input: unknown): ResolvedConfig {
     ? pricing.providers.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
     : []
 
-  const accountsRaw = config.accounts !== null && typeof config.accounts === 'object' ? (config.accounts as Record<string, unknown>) : {}
+  const rawAccounts = unwrapField(config.accounts)
+  const accountsRaw =
+    rawAccounts !== null && typeof rawAccounts === 'object' ? (rawAccounts as Record<string, unknown>) : {}
   const accountRefresh = Number(accountsRaw.refreshMs)
   const accountTimeout = Number(accountsRaw.timeoutMs)
   const sourcesRaw =

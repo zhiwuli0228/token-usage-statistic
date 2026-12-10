@@ -87,7 +87,30 @@
     chartEmpty: "No daily usage to chart yet.",
     dayDetailTitle: "Details for {{day}}",
     dayDetailSessions: "Sessions",
-    dayDetailModels: "Models"
+    dayDetailModels: "Models",
+    configTitle: "Account & balance queries",
+    configIntro: "Choose which sources the plugin queries for balances and quota. Every source is on by default; turning a switch off stops the query and hides that account from the Accounts tab.",
+    configAccountsEnabled: "Account & balance queries",
+    configAccountsEnabledHint: "When off, the background refresh never queries any account.",
+    configSourceDesktopAccount: "Desktop account",
+    configSourceDesktopAccountHint: "The signed-in DeepSeek account in DSH.",
+    configSourceOfficialApi: "Official DeepSeek API",
+    configSourceOfficialApiHint: "Balance through the DEEPSEEK_API_KEY route.",
+    configSourceProviders: "LLM providers (llm-pi-ai)",
+    configSourceProvidersHint: "Every provider profile discovered from llm-pi-ai.",
+    configSourceMonitors: "Custom monitors",
+    configSourceMonitorsHint: "Explicitly configured account monitors.",
+    configProviderList: "Provider profiles",
+    configProviderListHint: "Per-provider switches: off hides that provider from the Accounts tab and stops its balance query.",
+    configMonitorList: "Custom monitors",
+    configMonitorListHint: "Each explicitly configured monitor can be turned off on its own.",
+    configLoading: "Loading configuration\u2026",
+    configUnavailable: "This environment cannot edit this plugin\u2019s configuration here. Edit the profile config file instead.",
+    configNotWritable: "Configuration is read-only here.",
+    configSaving: "Saving\u2026",
+    configSaved: "Saved",
+    configSaveFailed: "Could not save the change",
+    configOverridden: "A higher-priority configuration overrides this change"
   };
   var ZH = {
     title: "\u6A21\u578B\u7528\u91CF\u7EDF\u8BA1",
@@ -174,7 +197,30 @@
     chartEmpty: "\u5C1A\u65E0\u6BCF\u65E5\u7528\u91CF\u6570\u636E\u3002",
     dayDetailTitle: "{{day}} \u8BE6\u60C5",
     dayDetailSessions: "\u4F1A\u8BDD",
-    dayDetailModels: "\u6A21\u578B"
+    dayDetailModels: "\u6A21\u578B",
+    configTitle: "\u8D26\u6237\u4E0E\u989D\u5EA6\u67E5\u8BE2",
+    configIntro: "\u9009\u62E9\u63D2\u4EF6\u67E5\u8BE2\u54EA\u4E9B\u6765\u6E90\u7684\u4F59\u989D\u4E0E\u989D\u5EA6\u3002\u9ED8\u8BA4\u5168\u90E8\u5F00\u542F\uFF1B\u5173\u95ED\u67D0\u4E2A\u5F00\u5173\u540E\u4E0D\u518D\u67E5\u8BE2\u8BE5\u6765\u6E90\uFF0C\u8D26\u6237\u9875\u4E5F\u4E0D\u518D\u663E\u793A\u5BF9\u5E94\u8D26\u6237\u3002",
+    configAccountsEnabled: "\u8D26\u6237\u4E0E\u989D\u5EA6\u67E5\u8BE2",
+    configAccountsEnabledHint: "\u5173\u95ED\u540E\u540E\u53F0\u4E0D\u518D\u67E5\u8BE2\u4EFB\u4F55\u8D26\u6237\u3002",
+    configSourceDesktopAccount: "\u684C\u9762\u8D26\u6237",
+    configSourceDesktopAccountHint: "DSH \u4E2D\u5DF2\u767B\u5F55\u7684 DeepSeek \u8D26\u6237\u3002",
+    configSourceOfficialApi: "\u5B98\u65B9 DeepSeek API",
+    configSourceOfficialApiHint: "\u901A\u8FC7 DEEPSEEK_API_KEY \u67E5\u8BE2\u4F59\u989D\u3002",
+    configSourceProviders: "LLM \u63D0\u4F9B\u65B9\uFF08llm-pi-ai\uFF09",
+    configSourceProvidersHint: "llm-pi-ai \u4E2D\u53D1\u73B0\u7684\u6BCF\u4E2A\u63D0\u4F9B\u65B9\u914D\u7F6E\u3002",
+    configSourceMonitors: "\u81EA\u5B9A\u4E49\u76D1\u63A7",
+    configSourceMonitorsHint: "\u663E\u5F0F\u914D\u7F6E\u7684\u8D26\u6237\u76D1\u63A7\u3002",
+    configProviderList: "\u63D0\u4F9B\u65B9\u5F00\u5173",
+    configProviderListHint: "\u6309\u63D0\u4F9B\u65B9\u5F00\u5173\uFF1A\u5173\u95ED\u540E\u8BE5\u63D0\u4F9B\u65B9\u4E0D\u518D\u67E5\u8BE2\u4F59\u989D\uFF0C\u4E5F\u4E0D\u5728\u8D26\u6237\u9875\u663E\u793A\u3002",
+    configMonitorList: "\u76D1\u63A7\u5F00\u5173",
+    configMonitorListHint: "\u6BCF\u4E2A\u663E\u5F0F\u914D\u7F6E\u7684\u76D1\u63A7\u53EF\u5355\u72EC\u5173\u95ED\u3002",
+    configLoading: "\u6B63\u5728\u52A0\u8F7D\u914D\u7F6E\u2026",
+    configUnavailable: "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u5728\u6B64\u7F16\u8F91\u914D\u7F6E\uFF0C\u8BF7\u5728\u914D\u7F6E\u6587\u4EF6\u4E2D\u4FEE\u6539\u3002",
+    configNotWritable: "\u6B64\u5904\u914D\u7F6E\u4E3A\u53EA\u8BFB\u3002",
+    configSaving: "\u4FDD\u5B58\u4E2D\u2026",
+    configSaved: "\u5DF2\u4FDD\u5B58",
+    configSaveFailed: "\u4FDD\u5B58\u5931\u8D25",
+    configOverridden: "\u8BE5\u6539\u52A8\u88AB\u66F4\u9AD8\u4F18\u5148\u7EA7\u7684\u914D\u7F6E\u8986\u76D6"
   };
   function fallbackTranslate(locale) {
     return (key) => {
@@ -220,6 +266,254 @@
         }
       }
     };
+  }
+
+  // src/client/react.ts
+  var api = null;
+  function bindReact(value) {
+    api = value;
+  }
+  function getReact() {
+    if (api === null) throw new Error("[token-usage-statistic] React is not bound");
+    return api;
+  }
+  var h = ((...args) => getReact().createElement(...args));
+  function useState(initial) {
+    return getReact().useState(initial);
+  }
+  function useRef(initial) {
+    return getReact().useRef(initial);
+  }
+  function useEffect(effect, dependencies) {
+    ;
+    getReact().useEffect(effect, dependencies);
+  }
+  function useCallback(callback, dependencies) {
+    return getReact().useCallback(callback, dependencies);
+  }
+  function useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot) {
+    const react = getReact();
+    const hook = react.useSyncExternalStore;
+    return hook(subscribe, getSnapshot, getServerSnapshot);
+  }
+
+  // src/client/config.ts
+  var CONFIG_ENTRY_ID = "token-usage-statistic";
+  var BUNDLE_KEY = "token-usage-statistic";
+  function ToggleRow(props) {
+    const disabled = props.disabled === true;
+    return h(
+      "div",
+      {
+        style: {
+          display: "flex",
+          alignItems: "flex-start",
+          gap: "12px",
+          padding: "10px 0",
+          borderBottom: "1px solid var(--dsw-alias-border-l2, rgba(0,0,0,0.08))"
+        }
+      },
+      [
+        h(
+          "div",
+          { key: "text", style: { flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" } },
+          [
+            h("span", { key: "label", style: { fontSize: "13px", fontWeight: 500 } }, [props.label]),
+            ...props.hint === void 0 ? [] : [h("span", { key: "hint", style: { fontSize: "12px", color: "var(--dsw-alias-label-tertiary, rgba(0,0,0,0.55))" } }, [props.hint])]
+          ]
+        ),
+        h(
+          "button",
+          {
+            key: "switch",
+            type: "button",
+            role: "switch",
+            "aria-checked": props.checked,
+            "aria-label": props.label,
+            disabled,
+            onClick: () => {
+              if (!disabled) props.onChange(!props.checked);
+            },
+            style: {
+              flex: "0 0 auto",
+              width: "36px",
+              height: "20px",
+              padding: 0,
+              borderRadius: "10px",
+              border: "none",
+              cursor: disabled ? "default" : "pointer",
+              opacity: disabled ? 0.5 : 1,
+              background: props.checked ? "var(--dsw-alias-state-business-primary, #4d6bfe)" : "var(--dsw-alias-border-l2, rgba(0,0,0,0.2))",
+              transition: "background 0.15s ease"
+            }
+          },
+          [
+            h("span", {
+              key: "knob",
+              style: {
+                display: "block",
+                width: "16px",
+                height: "16px",
+                margin: "2px",
+                borderRadius: "50%",
+                background: "#fff",
+                transform: props.checked ? "translateX(16px)" : "translateX(0)",
+                transition: "transform 0.15s ease"
+              }
+            })
+          ]
+        )
+      ]
+    );
+  }
+  function readAccounts(value) {
+    if (value === null || typeof value !== "object") return void 0;
+    const accounts = value.accounts;
+    if (accounts === null || typeof accounts !== "object" || Array.isArray(accounts)) return void 0;
+    return accounts;
+  }
+  var SOURCE_ROWS = [
+    { key: "desktopAccount", label: "configSourceDesktopAccount", hint: "configSourceDesktopAccountHint" },
+    { key: "officialApi", label: "configSourceOfficialApi", hint: "configSourceOfficialApiHint" },
+    { key: "providers", label: "configSourceProviders", hint: "configSourceProvidersHint" },
+    { key: "monitors", label: "configSourceMonitors", hint: "configSourceMonitorsHint" }
+  ];
+  var KNOWN_PROVIDERS = [
+    { id: "deepseek", label: "DeepSeek" },
+    { id: "moonshot", label: "Moonshot" },
+    { id: "zai", label: "Z.AI" },
+    { id: "openrouter", label: "OpenRouter" },
+    { id: "orcarouter", label: "OrcaRouter" }
+  ];
+  function readMonitors(value) {
+    if (!Array.isArray(value)) return [];
+    const result = [];
+    for (const raw of value) {
+      if (raw === null || typeof raw !== "object") continue;
+      const record = raw;
+      const id = typeof record.id === "string" && record.id.length > 0 ? record.id : void 0;
+      if (id === void 0) continue;
+      const displayName = typeof record.displayName === "string" && record.displayName.length > 0 ? record.displayName : id;
+      result.push({ id, enabled: record.enabled !== false, displayName });
+    }
+    return result;
+  }
+  function AccountConfigPage(props) {
+    const { translate, settings } = props;
+    const snapshot = useSyncExternalStore(settings.subscribe.bind(settings), () => settings.getSnapshot());
+    const [pending, setPending] = useState("idle");
+    const [savedAt, setSavedAt] = useState(0);
+    const save = useCallback(
+      (ops) => {
+        setPending("saving");
+        settings.mutate(ops, snapshot.revision).then(
+          (ok) => {
+            setPending(ok ? "saved" : "overridden");
+            if (ok) setSavedAt(Date.now());
+          },
+          () => setPending("failed")
+        );
+      },
+      [settings, snapshot.revision]
+    );
+    if (snapshot.status !== "ready") {
+      return h("p", { style: { margin: 0, fontSize: "13px", color: "var(--dsw-alias-label-tertiary, rgba(0,0,0,0.55))" } }, [
+        translate(snapshot.status === "error" ? "configSaveFailed" : "configLoading")
+      ]);
+    }
+    const accounts = readAccounts(snapshot.value);
+    if (accounts === void 0 || snapshot.writable === false) {
+      return h("p", { style: { margin: 0, fontSize: "13px", color: "var(--dsw-alias-label-tertiary, rgba(0,0,0,0.55))" } }, [
+        translate(snapshot.writable === false ? "configNotWritable" : "configUnavailable")
+      ]);
+    }
+    const accountsEnabled = accounts.enabled !== false;
+    const sourcesRaw = accounts.sources !== null && typeof accounts.sources === "object" && !Array.isArray(accounts.sources) ? accounts.sources : {};
+    const providersRaw = accounts.providers !== null && typeof accounts.providers === "object" && !Array.isArray(accounts.providers) ? accounts.providers : {};
+    const monitors = readMonitors(accounts.monitors);
+    const disabled = pending === "saving";
+    const providerRows = [];
+    const seenProviders = /* @__PURE__ */ new Set();
+    for (const known of KNOWN_PROVIDERS) {
+      const raw = providersRaw[known.id];
+      const checked = raw !== false;
+      providerRows.push({ id: known.id, label: known.label, checked });
+      seenProviders.add(known.id);
+    }
+    for (const [id, raw] of Object.entries(providersRaw)) {
+      if (seenProviders.has(id)) continue;
+      providerRows.push({ id, label: id, checked: raw !== false });
+    }
+    const statusLine = pending === "saving" ? translate("configSaving") : pending === "saved" ? `${translate("configSaved")}${savedAt > 0 ? ` ${new Date(savedAt).toLocaleTimeString()}` : ""}` : pending === "failed" ? translate("configSaveFailed") : pending === "overridden" ? translate("configOverridden") : "";
+    return h("div", { style: { display: "flex", flexDirection: "column", gap: "2px", maxWidth: "640px" } }, [
+      h("h2", { key: "title", style: { margin: "0 0 2px", fontSize: "15px", fontWeight: 600 } }, [translate("configTitle")]),
+      h("p", { key: "intro", style: { margin: "0 0 8px", fontSize: "12px", color: "var(--dsw-alias-label-tertiary, rgba(0,0,0,0.55))" } }, [
+        translate("configIntro")
+      ]),
+      ...statusLine === "" ? [] : [h("p", { key: "status", role: "status", style: { margin: "0 0 6px", fontSize: "12px", color: "var(--dsw-alias-state-business-primary, #4d6bfe)" } }, [statusLine])],
+      h(ToggleRow, {
+        key: "accounts-enabled",
+        label: translate("configAccountsEnabled"),
+        hint: translate("configAccountsEnabledHint"),
+        checked: accountsEnabled,
+        disabled,
+        onChange: (next) => save([{ op: "set", path: ["accounts", "enabled"], value: next }])
+      }),
+      ...SOURCE_ROWS.map((row) => {
+        const raw = sourcesRaw[row.key];
+        const checked = raw !== false;
+        return h(ToggleRow, {
+          key: `source-${row.key}`,
+          label: translate(row.label),
+          hint: translate(row.hint),
+          checked,
+          disabled,
+          onChange: (next) => save([{ op: "set", path: ["accounts", "sources", row.key], value: next }])
+        });
+      }),
+      ...providerRows.length === 0 ? [] : [
+        h("h3", { key: "providers-title", style: { margin: "14px 0 0", fontSize: "13px", fontWeight: 600 } }, [translate("configProviderList")]),
+        h("p", { key: "providers-hint", style: { margin: "0 0 2px", fontSize: "12px", color: "var(--dsw-alias-label-tertiary, rgba(0,0,0,0.55))" } }, [
+          translate("configProviderListHint")
+        ]),
+        ...providerRows.map(
+          (row) => h(ToggleRow, {
+            key: `provider-${row.id}`,
+            label: row.label,
+            checked: row.checked,
+            disabled,
+            onChange: (next) => save([{ op: "set", path: ["accounts", "providers", row.id], value: next }])
+          })
+        )
+      ],
+      ...monitors.length === 0 ? [] : [
+        h("h3", { key: "monitors-title", style: { margin: "14px 0 0", fontSize: "13px", fontWeight: 600 } }, [translate("configMonitorList")]),
+        h("p", { key: "monitors-hint", style: { margin: "0 0 2px", fontSize: "12px", color: "var(--dsw-alias-label-tertiary, rgba(0,0,0,0.55))" } }, [
+          translate("configMonitorListHint")
+        ]),
+        ...monitors.map(
+          (monitor, index) => h(ToggleRow, {
+            key: `monitor-${monitor.id}`,
+            label: monitor.displayName,
+            checked: monitor.enabled,
+            disabled,
+            onChange: (next) => save([{ op: "set", path: ["accounts", "monitors", String(index), "enabled"], value: next }])
+          })
+        )
+      ]
+    ]);
+  }
+  function registerConfigPage(ctx, translate) {
+    const configForms = ctx.get === void 0 ? void 0 : ctx.get("configForms");
+    const settings = configForms?.get(CONFIG_ENTRY_ID);
+    if (settings === void 0) return;
+    ctx.slots.inject(
+      "plugins.bundle.config",
+      () => ctx.slots.register(
+        { name: "plugins.bundle.config", key: BUNDLE_KEY, locale: "token-usage-statistic" },
+        (props) => h(AccountConfigPage, { translate, settings, ...props ?? {} })
+      )
+    );
   }
 
   // src/client/cache.ts
@@ -352,35 +646,6 @@
   function shortSessionId(sessionId) {
     if (sessionId.length <= 24) return sessionId;
     return `${sessionId.slice(0, 12)}\u2026${sessionId.slice(-6)}`;
-  }
-
-  // src/client/react.ts
-  var api = null;
-  function bindReact(value) {
-    api = value;
-  }
-  function getReact() {
-    if (api === null) throw new Error("[token-usage-statistic] React is not bound");
-    return api;
-  }
-  var h = ((...args) => getReact().createElement(...args));
-  function useState(initial) {
-    return getReact().useState(initial);
-  }
-  function useRef(initial) {
-    return getReact().useRef(initial);
-  }
-  function useEffect(effect, dependencies) {
-    ;
-    getReact().useEffect(effect, dependencies);
-  }
-  function useCallback(callback, dependencies) {
-    return getReact().useCallback(callback, dependencies);
-  }
-  function useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot) {
-    const react = getReact();
-    const hook = react.useSyncExternalStore;
-    return hook(subscribe, getSnapshot, getServerSnapshot);
   }
 
   // src/client/panel.ts
@@ -1667,7 +1932,10 @@
   function createClientModule() {
     return {
       name: "token-usage-statistic",
-      inject: ["slots", "locale"],
+      // `configForms` is the settings editor service the config page reads and
+      // writes; declaring it parks this module until the service is up, so the
+      // registration does not depend on client load order across hosts.
+      inject: ["slots", "locale", "configForms"],
       apply(ctx) {
         const installation = installLocale(ctx.locale, (message) => {
           try {
@@ -1695,6 +1963,7 @@
             () => h(Panel, { translate: installation.translate, locale: ctx.locale })
           )
         );
+        registerConfigPage(ctx, installation.translate);
       }
     };
   }

@@ -1924,6 +1924,25 @@ var AccountRegistry = class {
       if (!enabled) this.disabledIds.add(id);
     }
   }
+  /**
+   * Apply a configuration change (e.g. from the settings UI) without a plugin
+   * restart. Re-seeds the disabled ids so newly toggled source switches apply
+   * immediately, then refreshes right away when accounts are enabled. The
+   * periodic cycle also re-reads the switches on every run.
+   */
+  reconfigure(config) {
+    this.options.config = {
+      ...config,
+      enabled: config.enabled !== false,
+      refreshMs: clampRefresh(config.refreshMs, 6e5),
+      sources: { ...DEFAULT_ACCOUNT_SOURCES, ...config.sources },
+      providers: config.providers ?? {}
+    };
+    this.seedDisabledIds();
+    if (!this.disposed && !this.refreshing && this.options.config.enabled) {
+      void this.refresh();
+    }
+  }
   /** Load the previous snapshot so the panel has data before the first query. */
   async loadCache() {
     try {
@@ -2893,6 +2912,13 @@ function createPricer(options = {}, warn2 = () => {
 }
 
 // src/host/config.ts
+var VOLATILE_WRITE = /* @__PURE__ */ Symbol.for("cosmokit.volatile.write");
+function isVolatileField(value) {
+  return typeof value === "object" && value !== null && VOLATILE_WRITE in value;
+}
+function unwrapField(value) {
+  return isVolatileField(value) ? value.get() : value;
+}
 var DEFAULT_REFRESH_MS = 15e3;
 var DEFAULT_SESSION_LIMIT = 12;
 var DEFAULT_RECENT_LIMIT = 200;
@@ -2921,7 +2947,8 @@ function resolveConfig(input) {
   const pricing = config.pricing !== null && typeof config.pricing === "object" ? config.pricing : {};
   const rules = Array.isArray(pricing.rules) ? pricing.rules : [];
   const providers = Array.isArray(pricing.providers) ? pricing.providers.filter((entry) => typeof entry === "string" && entry.length > 0) : [];
-  const accountsRaw = config.accounts !== null && typeof config.accounts === "object" ? config.accounts : {};
+  const rawAccounts = unwrapField(config.accounts);
+  const accountsRaw = rawAccounts !== null && typeof rawAccounts === "object" ? rawAccounts : {};
   const accountRefresh = Number(accountsRaw.refreshMs);
   const accountTimeout = Number(accountsRaw.timeoutMs);
   const sourcesRaw = accountsRaw.sources !== null && typeof accountsRaw.sources === "object" ? accountsRaw.sources : {};
@@ -3590,7 +3617,7 @@ var Config = Schema.object({
     sources: accountSourcesSchema.default({}),
     providers: Schema.dict(Schema.boolean()).description('\u6309\u63D0\u4F9B\u5546\u5F00\u5173\uFF1Aid \u2192 \u662F\u5426\u67E5\u8BE2\uFF08\u7F3A\u7701=\u67E5\u8BE2\uFF09\uFF0C\u4F8B\u5982 { "moonshot": false }').default({}),
     monitors: Schema.array(Schema.dict(Schema.any())).description("\u81EA\u5B9A\u4E49\u67E5\u8BE2\u63A5\u53E3\u5217\u8868\uFF08\u63A8\u8350\u5728\u914D\u7F6E\u6587\u4EF6\u4E2D\u7F16\u8F91\uFF09").default([])
-  }).default({}),
+  }).description("\u8D26\u6237\u4F59\u989D\u67E5\u8BE2\uFF1A\u6765\u6E90/\u63D0\u4F9B\u5546\u5F00\u5173\u4E0E\u9891\u7387").default({}).volatile(),
   budgets: Schema.dict(Schema.any()).description("\u9884\u7B97\u914D\u7F6E\uFF08daily/monthly \u9650\u989D\u4E0E\u9608\u503C\uFF09").default({})
 }).default({});
 function warn(...values) {
@@ -3653,6 +3680,13 @@ async function apply(ctx, config) {
   };
   ctx.effect(() => ctx.on("session/event", (session, event) => ingest(session, event)));
   ctx.effect(() => ctx.on("session/disposed", (session) => collector.forget(session?.id)));
+  ctx.effect(
+    () => ctx.on("settings/document-updated", (ns) => {
+      if (ns !== PACKAGE) return;
+      const next = resolveConfig(config);
+      registry?.reconfigure(next.accounts);
+    })
+  );
   ctx.effect(() => () => {
     settle("ledger flush", ledger.flush());
   });

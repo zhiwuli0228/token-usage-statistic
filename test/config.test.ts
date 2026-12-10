@@ -126,4 +126,24 @@ describe('config', () => {
     })
     expect(resolveConfig({ accounts: { providers: { moonshot: 0 } } }).accounts.providers).toEqual({ moonshot: true })
   })
+
+  it('unwraps a cordis volatile field reference for accounts', () => {
+    // The running cordis `Config` object exposes a volatile field as a reference
+    // with `.get()` plus the shared write marker, not a plain object.
+    const marker = Symbol.for('cosmokit.volatile.write')
+    const field = {
+      get: () => ({ enabled: false, sources: { officialApi: false }, providers: { moonshot: false } }),
+      [marker]: (value: unknown) => value,
+    }
+    const resolved = resolveConfig({ accounts: field })
+    expect(resolved.accounts.enabled).toBe(false)
+    expect(resolved.accounts.sources.officialApi).toBe(false)
+    expect(resolved.accounts.providers).toEqual({ moonshot: false })
+  })
+
+  it('declares the accounts section volatile in the published schema', async () => {
+    const { Config } = await import('../src/host/index.js')
+    const accounts = Config.dict?.accounts
+    expect(accounts?.meta?.volatile).toBe(true)
+  })
 })

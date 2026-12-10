@@ -8,8 +8,8 @@ No version bump, tag, npm publish, or GitHub release without that instruction.
 
 ## Current State
 
-- Latest published: `1.2.0` (2026-12-07)
-- `main` adds unreleased per-source balance-query switches (settings-UI schema)
+- Latest published: `1.3.0` (2026-12-10)
+- `main` carries the next unreleased changes after 1.3.0
 - npm trusted publishing is configured for `zhiwuli0228/token-usage-statistic`, workflow `release.yml`
 
 ## Release Steps

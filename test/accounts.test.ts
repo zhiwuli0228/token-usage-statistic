@@ -351,6 +351,55 @@ describe('account registry', () => {
     expect(calls).toEqual([])
   })
 
+  it('applies a config change from the settings UI without a restart', async () => {
+    const directory = await tempDir()
+    const { fetchImpl, calls } = fakeFetch({
+      'api.deepseek.com': () => json({ is_available: true, balance_infos: [{ currency: 'CNY', total_balance: '9' }] }),
+      'api.z.ai': () => json({ data: { total_balance: 7, currency: 'USD' } }),
+    })
+    const instance = new AccountRegistry({
+      services: services(),
+      dataDir: directory,
+      config: {
+        enabled: true,
+        refreshMs: 600000,
+        timeoutMs: 15000,
+        monitors: [],
+        sources: DEFAULT_ACCOUNT_SOURCES,
+        providers: {},
+      },
+      version: '0.2.0',
+      fetchImpl,
+    })
+    await instance.refresh()
+    expect(instance.snapshot().accounts.map((account) => account.id)).toContain('deepseek-api')
+
+    // Flipping a source switch re-seeds disabled ids immediately.
+    instance.reconfigure({
+      enabled: true,
+      refreshMs: 600000,
+      timeoutMs: 15000,
+      monitors: [],
+      sources: { ...DEFAULT_ACCOUNT_SOURCES, officialApi: false },
+      providers: { zai: false },
+    })
+    expect(instance.snapshot().accounts.map((account) => account.id)).not.toContain('deepseek-api')
+    expect(instance.snapshot().accounts.map((account) => account.id)).not.toContain('zai')
+
+    // Turning the switches back on restores the accounts in the snapshot.
+    instance.reconfigure({
+      enabled: true,
+      refreshMs: 600000,
+      timeoutMs: 15000,
+      monitors: [],
+      sources: DEFAULT_ACCOUNT_SOURCES,
+      providers: {},
+    })
+    expect(instance.snapshot().accounts.map((account) => account.id)).toContain('deepseek-api')
+    expect(instance.snapshot().accounts.map((account) => account.id)).toContain('zai')
+    expect(calls.length).toBeGreaterThanOrEqual(2)
+  })
+
   it('drops a single provider when its per-provider switch is off', async () => {
     const directory = await tempDir()
     const { fetchImpl, calls } = fakeFetch({

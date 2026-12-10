@@ -2,6 +2,8 @@
 
 DeepSeek Harness（DSH）插件：统计**本机所有模型调用**的 token 用量与**按事件时间估算的费用**，提供历史回填、账户余额/订阅额度、日/月预算与无凭据导出，并在侧边栏面板中呈现。同时适配 DSH Desktop 与 DSH Web —— 两者加载同一份 Web 客户端包和同一套 Host 插件图，因此只有一份实现。
 
+`1.3.0` 新增来源级查询开关与可视化配置：`accounts.sources`（桌面账户 / 官方 DeepSeek API / llm-pi-ai 提供方 / 自定义监控）、`accounts.providers`（按提供方 id）与 `accounts.monitors[].enabled` 可独立开关，默认全部查询；插件详情页（设置 → 插件管理 → 模型用量统计）提供「账户与额度查询」配置区块，切换即时写回 profile 配置并原位生效——被关闭的来源不再查询也不再显示，无需重启插件。
+
 `1.2.0` 强化查询可靠性：面板懒轮询（打开面板才查询、页面隐藏/失焦时暂停、返回立即刷新），接口异常时指数退避（上限 5 分钟）而不是固定频率重试；账户余额后台刷新可开关（`accounts.enabled`）、频率可配（`accounts.refreshMs`），失败同样退避（上限 30 分钟）；宿主对后台任务与响应写入做了崩溃防护，失败的接口不再拖垮服务。
 
 `1.1.0` 新增自包含的 `/token-usage-statistic/panel` 页面：内联 CSS/JS、零外部依赖，可被 PluginHub 等外部看板以 iframe 直接嵌入；页面自带错误提示与 15 秒自动刷新。
@@ -161,7 +163,7 @@ GitHub 源码、本地目录 / tarball、离线安装、手动 patch、卸载 �
 `accounts.monitors` 可以补上任意私有监控端点：`baseURL` 必须是完整 URL，数值用 JSON Pointer 选取；`mode: subscription` 时用 `windows` 指针选取额度数组。
 
 - 刷新在后台进行（默认 10 分钟，可用 `accounts.enabled: false` 关闭），失败时下次等待翻倍（上限 30 分钟）而不是持续重试；面板「刷新账户」会立即触发一次。
-- **按来源开关**：`accounts.sources`（DSH Desktop 账户 / 官方 DeepSeek API / llm-pi-ai 提供商 / 自定义 monitor 四个分类，默认全开）与 `accounts.providers`（按提供商 id，缺省即查询）决定哪些余额接口参与统计。被关闭的来源不再查询、也不显示在面板中；这些开关也能在 DSH 设置界面的插件配置里可视化切换。
+- **按来源开关**：`accounts.sources`（DSH Desktop 账户 / 官方 DeepSeek API / llm-pi-ai 提供商 / 自定义 monitor 四个分类，默认全开）与 `accounts.providers`（按提供商 id，缺省即查询）决定哪些余额接口参与统计。被关闭的来源不再查询、也不显示在面板中；这些开关也能在 DSH 设置界面的插件配置里可视化切换（设置 → 插件管理 → 模型用量统计 →「账户与额度查询」，切换后即时生效，无需重启）。
 - 最近一次结果写入 `accounts.json`，重启后先显示旧值并标记 stale，直到刷新成功。
 - 凭据只经 `ctx.credentials` 在 Host 内解析，响应与导出都不含密钥、请求头或上游原始 JSON。
 

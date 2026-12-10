@@ -68,13 +68,16 @@ function createContext(options: { failLocale?: boolean } = {}) {
       captured.effects += 1
       return callback()
     },
+    get() {
+      return undefined
+    },
   }
   return { ctx, captured }
 }
 
 describe('client plugin', () => {
   it('declares the services it reads', () => {
-    expect(createClientModule().inject).toEqual(['slots', 'locale'])
+    expect(createClientModule().inject).toEqual(['slots', 'locale', 'configForms'])
     expect(createClientModule().name).toBe('token-usage-statistic')
   })
 
@@ -129,5 +132,27 @@ describe('client plugin', () => {
     module.apply(ctx)
     const sidebar = captured.registrations.find((entry) => entry.options.name === 'sidebar.panellist')!
     expect(sidebar.options.label()).toBe('模型用量统计')
+  })
+
+  it('skips the config page when the shell has no config editor', () => {
+    const module = createClientModule()
+    const { ctx, captured } = createContext()
+    module.apply(ctx)
+    expect(captured.injected).not.toContain('plugins.bundle.config')
+  })
+
+  it('registers the config page when configForms is available', () => {
+    const module = createClientModule()
+    const { ctx, captured } = createContext()
+    const store = {
+      getSnapshot: () => ({ status: 'loading' }),
+      subscribe: () => () => {},
+      mutate: async () => true,
+    }
+    ctx.get = (name: string) => (name === 'configForms' ? { get: () => store } : undefined)
+    module.apply(ctx)
+    expect(captured.injected).toContain('plugins.bundle.config')
+    const config = captured.registrations.find((entry) => entry.options.name === 'plugins.bundle.config')
+    expect(config?.options.key).toBe('token-usage-statistic')
   })
 })

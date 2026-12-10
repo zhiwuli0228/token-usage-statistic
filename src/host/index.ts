@@ -71,7 +71,10 @@ export const Config = Schema.object({
     monitors: Schema.array(Schema.dict(Schema.any()))
       .description('自定义查询接口列表（推荐在配置文件中编辑）')
       .default([]),
-  }).default({}),
+  })
+    .description('账户余额查询：来源/提供商开关与频率')
+    .default({})
+    .volatile(),
   budgets: Schema.dict(Schema.any()).description('预算配置（daily/monthly 限额与阈值）').default({}),
 }).default({})
 
@@ -164,6 +167,13 @@ export async function apply(ctx: HostContext, config?: unknown): Promise<void> {
 
   ctx.effect(() => ctx.on('session/event', (session: { id?: string }, event: EventLike) => ingest(session, event)))
   ctx.effect(() => ctx.on('session/disposed', (session: { id?: string }) => collector.forget(session?.id)))
+  ctx.effect(() =>
+    ctx.on('settings/document-updated', (ns: unknown) => {
+      if (ns !== PACKAGE) return
+      const next = resolveConfig(config)
+      registry?.reconfigure(next.accounts)
+    }),
+  )
   ctx.effect(() => () => {
     settle('ledger flush', ledger.flush())
   })

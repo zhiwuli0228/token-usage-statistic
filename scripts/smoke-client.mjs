@@ -51,7 +51,7 @@ const client = definition.factory((name) => {
   return React
 })
 assert.equal(client.name, 'token-usage-statistic')
-assert.deepEqual(client.inject, ['slots', 'locale'])
+assert.deepEqual(client.inject, ['slots', 'locale', 'configForms'])
 
 const injections = []
 const registrations = []

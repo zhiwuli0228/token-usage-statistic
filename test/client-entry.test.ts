@@ -42,7 +42,7 @@ describe('browser entry', () => {
       throw new Error(`unexpected require: ${name}`)
     })
     expect(module.name).toBe('token-usage-statistic')
-    expect(module.inject).toEqual(['slots', 'locale'])
+    expect(module.inject).toEqual(['slots', 'locale', 'configForms'])
     expect(typeof module.apply).toBe('function')
   })
 

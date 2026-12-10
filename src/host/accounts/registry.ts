@@ -227,6 +227,26 @@ export class AccountRegistry {
     }
   }
 
+  /**
+   * Apply a configuration change (e.g. from the settings UI) without a plugin
+   * restart. Re-seeds the disabled ids so newly toggled source switches apply
+   * immediately, then refreshes right away when accounts are enabled. The
+   * periodic cycle also re-reads the switches on every run.
+   */
+  reconfigure(config: AccountsConfig): void {
+    this.options.config = {
+      ...config,
+      enabled: config.enabled !== false,
+      refreshMs: clampRefresh(config.refreshMs, 600_000),
+      sources: { ...DEFAULT_ACCOUNT_SOURCES, ...config.sources },
+      providers: config.providers ?? {},
+    }
+    this.seedDisabledIds()
+    if (!this.disposed && !this.refreshing && this.options.config.enabled) {
+      void this.refresh()
+    }
+  }
+
   /** Load the previous snapshot so the panel has data before the first query. */
   async loadCache(): Promise<void> {
     try {

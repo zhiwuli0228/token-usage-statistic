@@ -124,8 +124,8 @@ A completed change is not a release. Local verification is not a release. Do not
 
 Current release state:
 
-- Latest published version: `1.2.0` (2026-12-07)
-- `main` adds unreleased per-source balance-query switches with a settings-UI schema
+- Latest published version: `1.3.0` (2026-12-10)
+- `main` carries the next unreleased changes after 1.3.0
 - npm trusted publishing is configured for `zhiwuli0228/token-usage-statistic`, workflow `release.yml`
 
 ### 3.2 Credentials Never Leave the Host
